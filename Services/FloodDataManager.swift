@@ -8,6 +8,9 @@ class FloodDataManager: ObservableObject {
     @Published var nearbyAlerts: [FloodZone] = []
     @Published var isLoading = false
     @Published var errorMessage: String?
+    @Published var officialPointAlerts: [String]?
+    @Published var pointWarningPresent = false
+    private var requestID = UUID()
 
     /// Radius in meters used for proximity filtering (50 km)
     static let proximityRadius: CLLocationDistance = 50_000
@@ -15,29 +18,44 @@ class FloodDataManager: ObservableObject {
     var userLocation: CLLocation?
 
     private var refreshTimer: Timer?
-    private let noaaAPIURL = "https://api.weather.gov/alerts/active?event=Flood%20Warning,Flood%20Watch,Flash%20Flood%20Warning,Flash%20Flood%20Watch"
+    private let noaaAPIURL = "https://api.weather.gov/alerts/active?event=Flood%20Warning,Flood%20Watch,Flash%20Flood%20Warning,Flash%20Flood%20Watch,Coastal%20Flood%20Warning,Coastal%20Flood%20Watch,Coastal%20Flood%20Advisory"
 
-    func fetchFloodData() {
+    func fetchFloodData(completion: ((Bool) -> Void)? = nil) {
         isLoading = true
         errorMessage = nil
+        let id = UUID(); requestID = id
+        let queryLocation = userLocation
+        let address = queryLocation.map { "https://api.weather.gov/alerts/active?point=\($0.coordinate.latitude),\($0.coordinate.longitude)" } ?? noaaAPIURL
 
-        guard let url = URL(string: noaaAPIURL) else {
+        guard let url = URL(string: address) else {
             DispatchQueue.main.async {
+                guard self.requestID == id else { completion?(false); return }
+                self.officialPointAlerts = nil; self.pointWarningPresent = false
                 self.isLoading = false
                 self.errorMessage = "Invalid API URL"
+                completion?(false)
             }
             return
         }
 
-        URLSession.shared.dataTask(with: url) { data, response, error in
+        var request = URLRequest(url: url, timeoutInterval: 25)
+        request.setValue("ResilientRoots (https://github.com/avinautiya/ResilientRoots)", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: request) { data, response, error in
             DispatchQueue.main.async {
+                guard self.requestID == id else { completion?(false); return }
+                self.officialPointAlerts = nil; self.pointWarningPresent = false
                 self.isLoading = false
+                defer { completion?(self.errorMessage == nil) }
 
                 if let error = error {
                     self.errorMessage = "Network error: \(error.localizedDescription)"
                     return
                 }
 
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    self.errorMessage = "Flood alerts are temporarily unavailable"
+                    return
+                }
                 guard let data = data else {
                     self.errorMessage = "No data received"
                     return
@@ -50,15 +68,21 @@ class FloodDataManager: ObservableObject {
                     decoder.dateDecodingStrategy = .formatted(dateFormatter)
 
                     let apiResponse = try decoder.decode(FloodAPIResponse.self, from: data)
-                    let allZones = self.convertToFloodZones(apiResponse.features)
-                    self.alerts = allZones
-                    self.nearbyAlerts = self.filterByProximity(allZones)
+                    self.apply(apiResponse.features, pointQuery: queryLocation != nil)
 
                 } catch {
                     self.errorMessage = "Failed to parse data: \(error.localizedDescription)"
                 }
             }
         }.resume()
+    }
+
+    func apply(_ features: [Feature], pointQuery: Bool) {
+        let floodFeatures = features.filter { $0.properties.event.lowercased().contains("flood") }
+        officialPointAlerts = pointQuery ? floodFeatures.map { $0.properties.headline ?? $0.properties.event } : nil
+        pointWarningPresent = pointQuery && floodFeatures.contains { $0.properties.event.lowercased().contains("warning") }
+        alerts = convertToFloodZones(floodFeatures)
+        nearbyAlerts = filterByProximity(alerts)
     }
 
     /// Filters flood zones to only those whose center is within proximityRadius of the user.
@@ -78,6 +102,7 @@ class FloodDataManager: ObservableObject {
     }
     
     func startAutoRefresh() {
+        refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
             self.fetchFloodData()
         }
@@ -91,7 +116,8 @@ class FloodDataManager: ObservableObject {
     private func convertToFloodZones(_ features: [Feature]) -> [FloodZone] {
         return features.compactMap { feature in
             guard let geometry = feature.geometry,
-                  let coordinates = geometry.coordinates?.first else {
+                  let coordinates = geometry.coordinates?.first,
+                  coordinates.count >= 3, coordinates.allSatisfy({ $0.count >= 2 && $0[0].isFinite && $0[1].isFinite }) else {
                 return nil
             }
             

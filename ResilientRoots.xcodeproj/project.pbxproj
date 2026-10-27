@@ -7,9 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		B05349B22E2954DE00AB4550 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = B05349B12E2954DE00AB4550 /* FirebaseAuth */; };
-		B05349B42E2954DE00AB4550 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = B05349B32E2954DE00AB4550 /* FirebaseCore */; };
-		B05349B62E2954DE00AB4550 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = B05349B52E2954DE00AB4550 /* FirebaseFirestore */; };
+		CAFE00300000000000000001 /* EngineeringLabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFE00300000000000000002 /* EngineeringLabs.swift */; };
+		CAFE00200000000000000001 /* FloodWaterlineARView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFE00200000000000000002 /* FloodWaterlineARView.swift */; };
+		CAFE00100000000000000001 /* JacksonvilleOutlookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFE00100000000000000002 /* JacksonvilleOutlookView.swift */; };
+		C0DE00010000000000000001 /* FloodLabPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00010000000000000002 /* FloodLabPreviews.swift */; };
 		B0905E192F68B48A008701F1 /* AIRecoveryEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0905E182F68B489008701F1 /* AIRecoveryEngine.swift */; };
 		B0905E1B2F68B4F4008701F1 /* AIFloodDamageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0905E1A2F68B4F4008701F1 /* AIFloodDamageView.swift */; };
 		B0905E1D2F691CC7008701F1 /* LiveFloodScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0905E1C2F691CC7008701F1 /* LiveFloodScannerView.swift */; };
@@ -42,7 +43,6 @@
 		B0E90A202E244B88002C18FF /* MobileNetV2.mlmodel in Sources */ = {isa = PBXBuildFile; fileRef = B0E90A1D2E244B88002C18FF /* MobileNetV2.mlmodel */; };
 		B0E90A242E2458AB002C18FF /* PlatformTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0E90A232E24589F002C18FF /* PlatformTypes.swift */; };
 		B0E90A282E246F4C002C18FF /* OpenAIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0E90A272E246F1E002C18FF /* OpenAIService.swift */; };
-		B0E90A462E248E5C002C18FF /* FirebaseAI in Frameworks */ = {isa = PBXBuildFile; productRef = B0E90A452E248E5C002C18FF /* FirebaseAI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -63,6 +63,10 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		CAFE00300000000000000002 /* EngineeringLabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineeringLabs.swift; sourceTree = "<group>"; };
+		CAFE00200000000000000002 /* FloodWaterlineARView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloodWaterlineARView.swift; sourceTree = "<group>"; };
+		CAFE00100000000000000002 /* JacksonvilleOutlookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JacksonvilleOutlookView.swift; sourceTree = "<group>"; };
+		C0DE00010000000000000002 /* FloodLabPreviews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloodLabPreviews.swift; sourceTree = "<group>"; };
 		B0905E182F68B489008701F1 /* AIRecoveryEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIRecoveryEngine.swift; sourceTree = "<group>"; };
 		B0905E1A2F68B4F4008701F1 /* AIFloodDamageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIFloodDamageView.swift; sourceTree = "<group>"; };
 		B0905E1C2F691CC7008701F1 /* LiveFloodScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveFloodScannerView.swift; sourceTree = "<group>"; };
@@ -134,10 +138,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B0E90A462E248E5C002C18FF /* FirebaseAI in Frameworks */,
-				B05349B62E2954DE00AB4550 /* FirebaseFirestore in Frameworks */,
-				B05349B42E2954DE00AB4550 /* FirebaseCore in Frameworks */,
-				B05349B22E2954DE00AB4550 /* FirebaseAuth in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -185,6 +185,10 @@
 			isa = PBXGroup;
 			children = (
 				B0A212322EAE7FF4007B0280 /* EvacuationRoutingView.swift */,
+				C0DE00010000000000000002 /* FloodLabPreviews.swift */,
+				CAFE00300000000000000002 /* EngineeringLabs.swift */,
+				CAFE00200000000000000002 /* FloodWaterlineARView.swift */,
+				CAFE00100000000000000002 /* JacksonvilleOutlookView.swift */,
 				B0A212302EAE7FE6007B0280 /* ARFloodVisualizerView.swift */,
 				B0B533D22E3EF23F00A9F0CC /* AuthViews.swift */,
 				B0B533CE2E3EE1ED00A9F0CC /* FinancialAssistanceView.swift */,
@@ -252,10 +256,6 @@
 			);
 			name = ResilientRoots;
 			packageProductDependencies = (
-				B0E90A452E248E5C002C18FF /* FirebaseAI */,
-				B05349B12E2954DE00AB4550 /* FirebaseAuth */,
-				B05349B32E2954DE00AB4550 /* FirebaseCore */,
-				B05349B52E2954DE00AB4550 /* FirebaseFirestore */,
 			);
 			productName = ResilientRoots;
 			productReference = B0E909AC2E22EBCC002C18FF /* ResilientRoots.app */;
@@ -340,7 +340,6 @@
 			mainGroup = B0E909A32E22EBCC002C18FF;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				B0E90A442E248E5C002C18FF /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = B0E909AD2E22EBCC002C18FF /* Products */;
@@ -411,6 +410,10 @@
 				B0A212332EAE7FF4007B0280 /* EvacuationRoutingView.swift in Sources */,
 				B0905E192F68B48A008701F1 /* AIRecoveryEngine.swift in Sources */,
 				B0E90A1F2E244B88002C18FF /* MobileNetV2.mlmodel in Sources */,
+				C0DE00010000000000000001 /* FloodLabPreviews.swift in Sources */,
+				CAFE00300000000000000001 /* EngineeringLabs.swift in Sources */,
+				CAFE00200000000000000001 /* FloodWaterlineARView.swift in Sources */,
+				CAFE00100000000000000001 /* JacksonvilleOutlookView.swift in Sources */,
 				B0A212312EAE7FE6007B0280 /* ARFloodVisualizerView.swift in Sources */,
 				B0E90A022E235BD9002C18FF /* SplashView.swift in Sources */,
 			);
@@ -779,39 +782,7 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCRemoteSwiftPackageReference section */
-		B0E90A442E248E5C002C18FF /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 11.15.0;
-			};
-		};
-/* End XCRemoteSwiftPackageReference section */
 
-/* Begin XCSwiftPackageProductDependency section */
-		B05349B12E2954DE00AB4550 /* FirebaseAuth */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = B0E90A442E248E5C002C18FF /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseAuth;
-		};
-		B05349B32E2954DE00AB4550 /* FirebaseCore */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = B0E90A442E248E5C002C18FF /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseCore;
-		};
-		B05349B52E2954DE00AB4550 /* FirebaseFirestore */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = B0E90A442E248E5C002C18FF /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseFirestore;
-		};
-		B0E90A452E248E5C002C18FF /* FirebaseAI */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = B0E90A442E248E5C002C18FF /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseAI;
-		};
-/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = B0E909A42E22EBCC002C18FF /* Project object */;
 }

@@ -33,18 +33,19 @@ struct ImagePickerView: View {
                 #endif
             } else {
                 Rectangle()
-                    .fill(Color.gray.opacity(0.3))
+                    .fill(AppPalette.paper)
                     .frame(height: 300)
-                    .overlay(Text("No Image Selected").foregroundColor(.gray))
+                    .overlay(Text("No Image Selected").foregroundColor(AppPalette.ink))
             }
             
             Button("Select Image") {
                 isPickerPresented = true
             }
             .padding()
-            .background(Color.blue)
-            .foregroundColor(.white)
-            .cornerRadius(10)
+            .background(AppPalette.ink)
+            .foregroundColor(AppPalette.paper)
+            .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
         }
         .padding()
         .photosPicker(

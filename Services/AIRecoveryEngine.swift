@@ -160,18 +160,6 @@ struct AidMatch: Codable, Identifiable {
     }
 }
 
-// MARK: - Flood Risk Prediction
-
-struct FloodRiskPrediction: Codable {
-    let probabilityNext12h: Int   // 0–100
-    let probabilityNext24h: Int
-    let confidenceLevel: String   // "low" | "medium" | "high"
-    let evacuationWindowHours: Int
-    let keyFactors: [String]
-    let recommendation: String
-    let aiReasoning: String       // Transparent explanation
-}
-
 // MARK: - AI Recovery Engine
 
 @MainActor
@@ -181,10 +169,8 @@ class AIRecoveryEngine: ObservableObject {
 
     @Published var latestVisionResult: DamageVisionResult?
     @Published var latestRecoveryPlan: RecoveryPlan?
-    @Published var latestRiskPrediction: FloodRiskPrediction?
     @Published var isAnalyzingImage = false
     @Published var isGeneratingPlan = false
-    @Published var isPredictingRisk = false
     @Published var errorMessage: String?
 
     private let openAI = OpenAIService()
@@ -334,60 +320,6 @@ class AIRecoveryEngine: ObservableObject {
         }
 
         isGeneratingPlan = false
-    }
-
-    // MARK: - Step 3: Flood Risk Prediction
-
-    func predictFloodRisk(
-        activeAlerts: [FloodZone],
-        userZip: String,
-        currentSeverity: Int
-    ) async {
-        isPredictingRisk = true
-        errorMessage = nil
-
-        let alertSummary = activeAlerts.prefix(5).map { zone in
-            "\(zone.title) (severity \(zone.severity), radius \(Int(zone.radius/1000))km)"
-        }.joined(separator: "; ")
-
-        let prompt = """
-        Based on the following NOAA flood data, predict short-term flood risk. Respond ONLY with valid JSON:
-        {
-          "probabilityNext12h": integer 0-100,
-          "probabilityNext24h": integer 0-100,
-          "confidenceLevel": "low|medium|high",
-          "evacuationWindowHours": integer (recommended hours before conditions worsen),
-          "keyFactors": ["factor1", "factor2", "factor3"],
-          "recommendation": "single clear action sentence",
-          "aiReasoning": "2-sentence explanation of how the AI arrived at these numbers"
-        }
-
-        Input data:
-        - ZIP code: \(userZip)
-        - Current NOAA alert severity: \(currentSeverity)/3
-        - Active alerts (\(activeAlerts.count) total): \(alertSummary.isEmpty ? "None in range" : alertSummary)
-
-        Use heuristic reasoning: severity 3 = flash flood warning (70-90% risk), severity 2 = flood warning (40-60%), severity 1 = watch (15-30%), no alerts = low.
-        Account for multiple overlapping alerts as compounding factors.
-        """
-
-        let systemMsg = ChatMessage(role: "system", text: "You are a flood risk prediction system. Return only valid JSON.")
-        let userMsg = ChatMessage(role: "user", text: prompt)
-
-        do {
-            let response = try await openAI.send(messages: [systemMsg, userMsg], maxTokens: 600)
-            let clean = stripMarkdownFences(response)
-            guard let data = clean.data(using: .utf8) else {
-                errorMessage = "Could not parse risk prediction."
-                isPredictingRisk = false
-                return
-            }
-            latestRiskPrediction = try JSONDecoder().decode(FloodRiskPrediction.self, from: data)
-        } catch {
-            errorMessage = "Risk prediction failed: \(error.localizedDescription)"
-        }
-
-        isPredictingRisk = false
     }
 
     // MARK: - AI Explanation Mode

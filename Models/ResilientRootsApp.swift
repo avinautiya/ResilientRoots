@@ -13,7 +13,8 @@ struct ResilientRootsApp: App {
                             print("Notification permission granted")
                         }
                     }
-                    // Configure the OpenAI API key in the app settings.
+
+                    OpenAIService.configure(apiKey: (ProcessInfo.processInfo.environment["OPENAI_API_KEY"] ?? ""))
                 }
         }
     }

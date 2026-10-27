@@ -134,7 +134,7 @@ struct CameraPreviewController: UIViewControllerRepresentable {
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            // Set up preview layer here — view has a real frame at this point
+            // Set up preview layer here · view has a real frame at this point
             guard previewLayer == nil, let session else { return }
             let layer = AVCaptureVideoPreviewLayer(session: session)
             layer.videoGravity = .resizeAspectFill
@@ -188,23 +188,24 @@ struct LiveFloodScannerView: View {
                             .position(ann.position)
                     }
 
-                    // Chrome — safe-area insets via GeometryReader
+                    // Chrome · safe-area insets via GeometryReader
                     VStack(spacing: 0) {
                         // Top instruction, pushed below notch/Dynamic Island
-                        Spacer().frame(height: geo.safeAreaInsets.top + 8)
+                        Spacer().frame(height: 64)
 
                         HStack(spacing: 8) {
                             Image(systemName: "hand.tap.fill")
-                                .font(.subheadline)
+                                .font(.system(.subheadline, design: .serif))
                             Text("Tap any object to scan flood risk")
-                                .font(.subheadline)
+                                .font(.system(.subheadline, design: .serif))
                                 .fontWeight(.medium)
                         }
-                        .foregroundColor(.white)
+                        .foregroundColor(AppPalette.paper)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
                         .background(Color.black.opacity(0.6))
-                        .cornerRadius(20)
+                        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
 
                         Spacer()
 
@@ -215,12 +216,13 @@ struct LiveFloodScannerView: View {
                                 Button(action: { annotations.removeAll() }) {
                                     Label("Clear \(annotations.count) scan\(annotations.count == 1 ? "" : "s")",
                                           systemImage: "xmark.circle")
-                                        .font(.caption)
-                                        .foregroundColor(.white)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .foregroundColor(AppPalette.paper)
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 8)
                                         .background(Color.black.opacity(0.5))
-                                        .cornerRadius(16)
+                                        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                                 }
                                 .padding(.trailing, 16)
                             }
@@ -230,7 +232,6 @@ struct LiveFloodScannerView: View {
                 }
             }
         }
-        .ignoresSafeArea()
         .onAppear { camera.start() }
         .onDisappear { camera.stop() }
         .sheet(isPresented: $showResultSheet) {
@@ -246,16 +247,16 @@ struct LiveFloodScannerView: View {
         VStack(spacing: 20) {
             Image(systemName: "camera.slash.fill")
                 .font(.system(size: 56))
-                .foregroundColor(.secondary)
+                .foregroundColor(AppPalette.ink)
             Text("Camera Not Available")
-                .font(.title3).fontWeight(.semibold)
+                .font(.system(.title3, design: .serif)).fontWeight(.semibold)
             Text("The live scanner requires a physical iPhone. The iOS Simulator has no camera hardware.")
-                .font(.subheadline).foregroundColor(.secondary)
+                .font(.system(.subheadline, design: .serif)).foregroundColor(AppPalette.ink)
                 .multilineTextAlignment(.center).padding(.horizontal)
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground))
+        .background(AppPalette.paper)
     }
 
     // MARK: - Permission Denied
@@ -264,11 +265,11 @@ struct LiveFloodScannerView: View {
         VStack(spacing: 20) {
             Image(systemName: "camera.slash.fill")
                 .font(.system(size: 56))
-                .foregroundColor(.secondary)
+                .foregroundColor(AppPalette.ink)
             Text("Camera Access Required")
-                .font(.title3).fontWeight(.semibold)
+                .font(.system(.title3, design: .serif)).fontWeight(.semibold)
             Text("Enable camera access in Settings to use the live flood scanner.")
-                .font(.subheadline).foregroundColor(.secondary)
+                .font(.system(.subheadline, design: .serif)).foregroundColor(AppPalette.ink)
                 .multilineTextAlignment(.center).padding(.horizontal)
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -279,7 +280,7 @@ struct LiveFloodScannerView: View {
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground))
+        .background(AppPalette.paper)
     }
 
     // MARK: - Annotation Bubble
@@ -291,11 +292,12 @@ struct LiveFloodScannerView: View {
                 HStack(spacing: 6) {
                     ProgressView().scaleEffect(0.65).tint(.white)
                     Text("Scanning...")
-                        .font(.caption2).fontWeight(.semibold).foregroundColor(.white)
+                        .font(.system(.caption2, design: .monospaced)).fontWeight(.semibold).foregroundColor(AppPalette.paper)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(Color.blue.opacity(0.85))
-                .cornerRadius(12)
+                .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
             } else {
                 Button(action: {
                     resultAnnotation = ann
@@ -304,12 +306,13 @@ struct LiveFloodScannerView: View {
                     HStack(spacing: 5) {
                         Circle().fill(ann.riskColor).frame(width: 8, height: 8)
                         Text(ann.label)
-                            .font(.caption2).fontWeight(.bold).foregroundColor(.white).lineLimit(1)
+                            .font(.system(.caption2, design: .monospaced)).fontWeight(.bold).foregroundColor(AppPalette.paper).lineLimit(1)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(Color.black.opacity(0.7))
-                    .cornerRadius(12)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(ann.riskColor, lineWidth: 1.5))
+                    .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
+                    .overlay(RoundedRectangle(cornerRadius: 2).stroke(ann.riskColor, lineWidth: 1.5))
                 }
                 Rectangle().fill(ann.riskColor).frame(width: 2, height: 14)
                 Circle().fill(ann.riskColor).frame(width: 6, height: 6)
@@ -329,40 +332,43 @@ struct LiveFloodScannerView: View {
                             .frame(width: 48, height: 48)
                             .overlay(
                                 Image(systemName: riskIcon(ann.riskColor))
-                                    .foregroundColor(.white).font(.title3)
+                                    .foregroundColor(AppPalette.paper).font(.system(.title3, design: .serif))
                             )
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(ann.label).font(.title3).fontWeight(.bold)
-                            Text("AI flood risk assessment").font(.caption).foregroundColor(.secondary)
+                            Text(ann.label).font(.system(.title3, design: .serif)).fontWeight(.bold)
+                            Text("AI flood risk assessment").font(.system(.caption, design: .monospaced)).foregroundColor(AppPalette.ink)
                         }
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .cornerRadius(16)
+                    .background(AppPalette.paper)
+                    .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
 
                     if let analysis = ann.analysisText, !analysis.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            Label("AI Analysis", systemImage: "brain").font(.headline)
+                            Label("AI Analysis", systemImage: "brain").font(.system(.headline, design: .serif))
                             Text(analysis)
-                                .font(.subheadline).foregroundColor(.primary)
+                                .font(.system(.subheadline, design: .serif)).foregroundColor(AppPalette.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(16)
-                        .background(Color(.secondarySystemGroupedBackground))
-                        .cornerRadius(16)
+                        .background(AppPalette.paper)
+                        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                     }
 
                     Button(action: { showResultSheet = false }) {
                         Text("Continue Scanning")
-                            .font(.headline).foregroundColor(.white)
+                            .font(.system(.headline, design: .serif)).foregroundColor(AppPalette.paper)
                             .frame(maxWidth: .infinity).padding(.vertical, 14)
-                            .background(Color.blue.gradient).cornerRadius(14)
+                            .background(Color.blue.gradient).cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                     }
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(AppPalette.paper)
             .navigationTitle("Scan Result")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

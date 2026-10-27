@@ -93,8 +93,13 @@ class EvacuationRoutingService: ObservableObject {
     private let floodDataManager = FloodDataManager()
     private let locationService = LocationService.shared
     
-    // Real evacuation centers with accurate coordinates and realistic data
+    // Reference facilities only. Availability, capacity and services are not verified.
     private let evacuationCenters = [
+        // Address verified against Duval County Public Schools; coordinate resolved with Apple Maps.
+        // A planning reference, not a claim that this facility is currently an open shelter.
+        EvacuationCenter(name: "Atlantic Coast High School · reference only",
+            coordinate: CLLocationCoordinate2D(latitude: 30.2027303, longitude: -81.5063345),
+            capacity: 0, hasMedical: false, hasFood: false, hasShelter: false),
         // Houston area centers
         EvacuationCenter(
             name: "George R. Brown Convention Center",
@@ -194,114 +199,49 @@ class EvacuationRoutingService: ObservableObject {
     // MARK: - Main Routing Function
     func calculateEvacuationRoute(from startLocation: CLLocationCoordinate2D, completion: @escaping (EvacuationRoute?) -> Void) {
         isCalculating = true
+        currentRoute = nil
         errorMessage = nil
         
-        // Get current flood data
-        floodDataManager.fetchFloodData()
-        
-        // Find best evacuation center
-        let bestCenter = findBestEvacuationCenter(from: startLocation)
-        
-        // Calculate route with flood avoidance
-        calculateRouteWithFloodAvoidance(from: startLocation, to: bestCenter.coordinate) { route in
-            DispatchQueue.main.async {
+        guard let bestCenter = findBestEvacuationCenter(from: startLocation) else {
+            isCalculating = false
+            currentRoute = nil
+            errorMessage = "No listed reference facility is within 50 miles. Check your local emergency authority for an open evacuation shelter."
+            completion(nil)
+            return
+        }
+        floodDataManager.updateUserLocation(CLLocation(latitude: startLocation.latitude, longitude: startLocation.longitude))
+        floodDataManager.fetchFloodData { available in
+            guard available else {
                 self.isCalculating = false
-                self.currentRoute = route
-                completion(route)
+                self.errorMessage = "Current flood alerts could not be loaded. Please try again."
+                completion(nil)
+                return
+            }
+            guard !self.floodDataManager.pointWarningPresent else {
+                self.isCalculating = false
+                self.errorMessage = "An official flood warning affects this location. Follow JaxReady or your local emergency authority for evacuation instructions."
+                completion(nil)
+                return
+            }
+            self.calculateRouteWithFloodAvoidance(from: startLocation, to: bestCenter.coordinate) { route in
+                DispatchQueue.main.async {
+                    self.isCalculating = false
+                    self.currentRoute = route.map { EvacuationRoute(destination: $0.destination, destinationName: bestCenter.name, estimatedTime: $0.estimatedTime, distance: $0.distance, elevationGain: $0.elevationGain, floodRisk: $0.floodRisk, instructions: $0.instructions, alternativeRoutes: $0.alternativeRoutes) }
+                    completion(self.currentRoute)
+                }
             }
         }
     }
-    
-    private func findBestEvacuationCenter(from location: CLLocationCoordinate2D) -> EvacuationCenter {
-        // Prioritize distance heavily, with other factors as tie-breakers
-        let userLocation = CLLocation(latitude: location.latitude, longitude: location.longitude)
-        
-        // First, filter out centers that are too far (more than 50 miles)
-        let maxDistance: CLLocationDistance = 80467 // 50 miles in meters
-        let nearbyCenters = evacuationCenters.filter { center in
-            let centerLocation = CLLocation(latitude: center.coordinate.latitude, longitude: center.coordinate.longitude)
-            let distance = userLocation.distance(from: centerLocation)
-            return distance <= maxDistance
+
+    private func findBestEvacuationCenter(from location: CLLocationCoordinate2D) -> EvacuationCenter? {
+        let origin = CLLocation(latitude: location.latitude, longitude: location.longitude)
+        return evacuationCenters.filter {
+            origin.distance(from: CLLocation(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)) <= 80_467
+        }.min {
+            origin.distance(from: CLLocation(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)) < origin.distance(from: CLLocation(latitude: $1.coordinate.latitude, longitude: $1.coordinate.longitude))
         }
-        
-        // If no centers within 50 miles, use all centers
-        let centersToConsider = nearbyCenters.isEmpty ? evacuationCenters : nearbyCenters
-        
-        // Find the closest center as primary factor
-        let closestCenter = centersToConsider.min { center1, center2 in
-            let distance1 = userLocation.distance(from: CLLocation(
-                latitude: center1.coordinate.latitude,
-                longitude: center1.coordinate.longitude
-            ))
-            let distance2 = userLocation.distance(from: CLLocation(
-                latitude: center2.coordinate.latitude,
-                longitude: center2.coordinate.longitude
-            ))
-            return distance1 < distance2
-        }
-        
-        // If we have a close center, use it. Otherwise, apply smart scoring
-        if let closest = closestCenter {
-            let distance = userLocation.distance(from: CLLocation(
-                latitude: closest.coordinate.latitude,
-                longitude: closest.coordinate.longitude
-            ))
-            
-            // If closest center is within 20 miles, use it
-            if distance <= 32187 { // 20 miles in meters
-                return closest
-            }
-        }
-        
-        // For centers further away, use smart scoring
-        var bestCenter: EvacuationCenter?
-        var bestScore: Double = -1
-        
-        for center in centersToConsider {
-            let centerLocation = CLLocation(latitude: center.coordinate.latitude, longitude: center.coordinate.longitude)
-            let distance = userLocation.distance(from: centerLocation)
-            
-            // Distance is the primary factor (80% of score)
-            let distanceScore = 10000.0 / (distance / 1000) // Much higher weight for distance
-            
-            // Other factors are tie-breakers (20% of score)
-            var score = distanceScore
-            
-            // Capacity factor (small bonus)
-            score += Double(center.capacity) / 10000.0
-            
-            // Medical facility bonus (small)
-            if center.hasMedical {
-                score += 10.0
-            }
-            
-            // Food availability bonus (small)
-            if center.hasFood {
-                score += 5.0
-            }
-            
-            // Check if center is in flood zone (penalty)
-            let floodRisk = assessFloodRisk(at: center.coordinate)
-            switch floodRisk {
-            case .extreme:
-                score -= 100.0
-            case .high:
-                score -= 50.0
-            case .medium:
-                score -= 25.0
-            case .low:
-                break
-            }
-            
-            if score > bestScore {
-                bestScore = score
-                bestCenter = center
-            }
-        }
-        
-        return bestCenter ?? evacuationCenters[0]
     }
-    
+
     private func calculateRouteWithFloodAvoidance(from start: CLLocationCoordinate2D, to destination: CLLocationCoordinate2D, completion: @escaping (EvacuationRoute?) -> Void) {
         // Create MKDirections request
         let request = MKDirections.Request()
@@ -322,9 +262,9 @@ class EvacuationRoutingService: ObservableObject {
             }
             
             guard let response = response,
-                  let route = response.routes.first else {
+                  let route = response.routes.filter({ $0.polyline.pointCount > 1 && self.assessOverallFloodRisk($0) == .low }).min(by: { $0.expectedTravelTime < $1.expectedTravelTime }) else {
                 DispatchQueue.main.async {
-                    self.errorMessage = "No routes available"
+                    self.errorMessage = "No route without a detected alert overlap is available. Follow local evacuation instructions."
                     completion(nil)
                 }
                 return
@@ -337,14 +277,14 @@ class EvacuationRoutingService: ObservableObject {
     }
     
     private func analyzeRouteForFloodRisk(_ route: MKRoute, destination: CLLocationCoordinate2D) -> EvacuationRoute {
-        let instructions = route.steps.enumerated().map { index, step in
+        let instructions = route.steps.filter { !$0.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.enumerated().map { index, step in
             let elevation = getElevationAtCoordinate(step.polyline.coordinate)
             let floodRisk = assessFloodRisk(at: step.polyline.coordinate)
             
             // Enhance instructions with flood-specific guidance
             var enhancedInstruction = step.instructions
             if floodRisk == .extreme || floodRisk == .high {
-                enhancedInstruction += " ⚠️ HIGH FLOOD RISK - Proceed with extreme caution"
+                enhancedInstruction += " ⚠️ HIGH FLOOD RISK - Do not enter floodwater"
             } else if floodRisk == .medium {
                 enhancedInstruction += " ⚠️ Moderate flood risk - Stay alert"
             }
@@ -353,7 +293,7 @@ class EvacuationRoutingService: ObservableObject {
                 step: index + 1,
                 instruction: enhancedInstruction,
                 distance: step.distance,
-                estimatedTime: step.distance / 25.0, // Slower speed due to flood conditions
+                estimatedTime: route.distance > 0 ? route.expectedTravelTime * step.distance / route.distance : 0,
                 elevation: elevation,
                 floodRisk: floodRisk,
                 isCritical: floodRisk == .extreme || floodRisk == .high
@@ -376,17 +316,10 @@ class EvacuationRoutingService: ObservableObject {
     }
     
     private func getElevationAtCoordinate(_ coordinate: CLLocationCoordinate2D) -> Double {
-        // Simulate realistic elevation based on coordinate
-        // Higher elevations in mountainous areas, lower near coast
-        let baseElevation = 50.0 // Base elevation in feet
-        let latitudeFactor = abs(coordinate.latitude - 30.0) * 100 // Texas latitude variation
-        let longitudeFactor = abs(coordinate.longitude + 95.0) * 50 // Texas longitude variation
-        
-        // Add some realistic variation
-        let elevation = baseElevation + latitudeFactor + longitudeFactor + Double.random(in: -20...20)
-        return max(0, elevation) // Ensure non-negative elevation
+        // MapKit directions do not provide elevation. Never synthesize terrain data.
+        return 0
     }
-    
+
     private func assessFloodRisk(at coordinate: CLLocationCoordinate2D) -> FloodRiskLevel {
         // Check if coordinate is in any active flood zones
         let activeFloods = floodDataManager.alerts
@@ -410,26 +343,9 @@ class EvacuationRoutingService: ObservableObject {
     }
     
     private func calculateTotalElevationGain(_ route: MKRoute) -> Double {
-        // Calculate realistic elevation gain based on route steps
-        let samplePoints = samplePointsAlongRoute(route, count: 20)
-        guard samplePoints.count > 1 else { return 0 }
-        
-        var totalGain = 0.0
-        var previousElevation = getElevationAtCoordinate(samplePoints[0])
-        
-        for i in 1..<samplePoints.count {
-            let currentElevation = getElevationAtCoordinate(samplePoints[i])
-            let elevationChange = currentElevation - previousElevation
-            
-            if elevationChange > 0 {
-                totalGain += elevationChange
-            }
-            previousElevation = currentElevation
-        }
-        
-        return max(0, totalGain)
+        return 0 // Elevation is unavailable from this data source.
     }
-    
+
     private func assessOverallFloodRisk(_ route: MKRoute) -> FloodRiskLevel {
         let samplePoints = samplePointsAlongRoute(route, count: 10)
         let risks = samplePoints.map { assessFloodRisk(at: $0) }
@@ -441,39 +357,37 @@ class EvacuationRoutingService: ObservableObject {
     }
     
     private func samplePointsAlongRoute(_ route: MKRoute, count: Int) -> [CLLocationCoordinate2D] {
-        var points: [CLLocationCoordinate2D] = []
-        let stepCount = route.steps.count
-        let stepSize = max(1, stepCount / count)
-        
-        for i in stride(from: 0, to: stepCount, by: stepSize) {
-            if i < route.steps.count {
-                let step = route.steps[i]
-                let midPoint = getMidpointOfPolyline(step.polyline)
-                points.append(midPoint)
+        let polyline = route.polyline
+        guard polyline.pointCount > 0 else { return [] }
+        // Sample every segment at <=100 m intervals, including both endpoints.
+        let vertices = polyline.points()
+        var samples = [vertices[0].coordinate]
+        guard polyline.pointCount > 1 else { return samples }
+        for i in 1..<polyline.pointCount {
+            let a = vertices[i - 1], b = vertices[i]
+            let steps = max(1, Int(ceil(a.distance(to: b) / 100)))
+            for j in 1...steps {
+                let t = Double(j) / Double(steps)
+                samples.append(MKMapPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t).coordinate)
             }
         }
-        
-        return points
+        return samples
     }
-    
-    private func getMidpointOfPolyline(_ polyline: MKPolyline) -> CLLocationCoordinate2D {
-        let pointCount = polyline.pointCount
-        let midIndex = pointCount / 2
-        let points = polyline.points()
-        return points[midIndex].coordinate
-    }
+
 }
 
 struct EvacuationRoutingView: View {
+    @Environment(\.openURL) private var openURL
     @StateObject private var routingService = EvacuationRoutingService.shared
     @StateObject private var locationService = LocationService.shared
     @State private var showingRouteDetail = false
     @State private var selectedRoute: EvacuationRoute?
     @State private var showingCarSimulation = false
+    @State private var showingRouteResearch = false
     @State private var aiReasoning: String = ""
     @State private var isGeneratingReasoning = false
     @State private var mapRegion = MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: 29.7604, longitude: -95.3698),
+        center: CLLocationCoordinate2D(latitude: 30.3037, longitude: -81.6546),
         span: MKCoordinateSpan(latitudeDelta: 0.3, longitudeDelta: 0.3)
     )
 
@@ -486,19 +400,19 @@ struct EvacuationRoutingView: View {
                         Spacer()
                         ZStack {
                             Circle()
-                                .fill(Color.blue.opacity(0.12))
+                                .fill(AppPalette.paper)
                                 .frame(width: 100, height: 100)
                             ProgressView()
                                 .scaleEffect(1.4)
-                                .tint(.blue)
+                                .tint(AppPalette.accent)
                         }
-                        Text("Finding your safest route...")
-                            .font(.title3)
+                        Text("Checking available routes...")
+                            .font(.system(.title3, design: .default))
                             .fontWeight(.semibold)
-                        Text("AI is analyzing live flood zones,\nelevation, and evacuation center capacity")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
+                        Text("Loading flood alerts and driving directions")
+                            .font(.system(.subheadline, design: .default))
+                            .foregroundColor(AppPalette.ink)
+                            .multilineTextAlignment(.leading)
                         Spacer()
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -530,93 +444,85 @@ struct EvacuationRoutingView: View {
                                     Image(systemName: "arrow.clockwise")
                                     Text("Recalculate Route")
                                 }
-                                .font(.subheadline)
-                                .foregroundColor(.blue)
+                                .font(.system(.subheadline, design: .default))
+                                .foregroundColor(AppPalette.accent)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(Color.blue.opacity(0.08))
-                                .cornerRadius(12)
+                                .background(AppPalette.paper)
+                                .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
                             }
                         }
                         .padding()
                     }
 
                 } else {
-                    // Empty state — prominent CTA
+                    // Empty state · prominent CTA
                     ScrollView {
                         VStack(spacing: 28) {
-                            // Hero graphic
-                            ZStack {
-                                Circle()
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [Color.blue.opacity(0.15), Color.blue.opacity(0.04)],
-                                            startPoint: .topLeading, endPoint: .bottomTrailing
-                                        )
-                                    )
-                                    .frame(width: 140, height: 140)
-                                Image(systemName: "map.fill")
-                                    .font(.system(size: 56))
-                                    .foregroundStyle(
-                                        LinearGradient(colors: [.blue, .cyan], startPoint: .top, endPoint: .bottom)
-                                    )
-                            }
-                            .padding(.top, 32)
+                            EditorialHeading(number: "02 / ROUTE PLANNING", title: "Evacuation")
+                                .padding(.horizontal, 20)
+                                .padding(.top, 20)
 
                             VStack(spacing: 10) {
-                                Text("AI Evacuation Routing")
-                                    .font(.title2)
-                                    .fontWeight(.bold)
-                                Text("One tap finds the optimal path to the nearest safe shelter, avoiding active flood zones.")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                                    .multilineTextAlignment(.center)
+                                Text("Compare driving routes against current flood alerts. Jacksonville planning uses a reference facility, not a confirmed open shelter. Check JaxReady for current shelter openings and evacuation instructions.")
+                                    .font(.system(.subheadline, design: .default))
+                                    .foregroundColor(AppPalette.ink)
+                                    .multilineTextAlignment(.leading)
                                     .padding(.horizontal, 24)
                             }
 
-                            // What AI considers
-                            VStack(spacing: 10) {
-                                aiFeaturePill(icon: "waveform.path.ecg", text: "Live NOAA flood zone avoidance")
-                                aiFeaturePill(icon: "building.2.fill", text: "Capacity & medical facility scoring")
-                                aiFeaturePill(icon: "arrow.up.right", text: "Elevation & terrain safety analysis")
-                                aiFeaturePill(icon: "brain", text: "GPT-4o-mini route reasoning")
-                            }
-                            .padding(.horizontal, 16)
+                            HStack(alignment: .top, spacing: 12) {
+                                routeFeature("Check the way", caption: "Flood alerts + alternate routes", icon: "point.topleft.down.to.point.bottomright.curvepath", color: AppPalette.accentSurface)
+                                routeFeature("Know the limits", caption: "Check JaxReady for open shelters", icon: "mappin.and.ellipse", color: AppPalette.sand.opacity(0.23))
+                            }.padding(.horizontal, 20)
 
+                            Link("JaxReady: current evacuation information", destination: URL(string: "https://www.jaxready.com/")!)
+                                .font(AppType.label(13)).padding(.horizontal, 20)
                             // Big CTA button
                             Button(action: { calculateRoute() }) {
                                 HStack(spacing: 12) {
                                     Image(systemName: "location.north.fill")
-                                        .font(.title3)
-                                    Text("Find Safest Evacuation Route")
-                                        .font(.headline)
+                                        .font(.system(.title3, design: .default))
+                                    Text("Check a route")
+                                        .font(.system(.headline, design: .default))
                                 }
-                                .foregroundColor(.white)
+                                .foregroundColor(AppPalette.paper)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 18)
                                 .background(
-                                    LinearGradient(
-                                        colors: [Color.blue, Color.blue.opacity(0.75)],
-                                        startPoint: .topLeading, endPoint: .bottomTrailing
-                                    )
+                                    AppPalette.accent
                                 )
-                                .cornerRadius(16)
-                                .shadow(color: .blue.opacity(0.35), radius: 10, x: 0, y: 5)
+                                .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
+                                
                             }
                             .padding(.horizontal, 20)
 
+                            Button { showingRouteResearch = true } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 25))
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text("Compare route options").font(AppType.label(16))
+                                        Text("See how conditions affect a route choice").font(AppType.body(12))
+                                    }
+                                    Spacer(); Image(systemName: "arrow.up.right")
+                                }.foregroundStyle(AppPalette.ink).padding(16)
+                                    .background(AppPalette.accentSurface, in: RoundedRectangle(cornerRadius: 14))
+                            }.buttonStyle(.plain).padding(.horizontal, 20)
                             // 3D simulation secondary option
                             Button(action: { showingCarSimulation = true }) {
                                 HStack {
                                     Image(systemName: "car.2.fill")
-                                    Text("Preview 3D Evacuation Simulation")
+                                    Text("See vehicles in floodwater")
                                 }
-                                .font(.subheadline)
-                                .foregroundColor(.orange)
+                                .font(.system(.subheadline, design: .default))
+                                .foregroundColor(AppPalette.ink)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
-                                .background(Color.orange.opacity(0.1))
-                                .cornerRadius(12)
+                                .background(AppPalette.paper)
+                                .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
                             }
                             .padding(.horizontal, 20)
                             .padding(.bottom, 40)
@@ -624,17 +530,34 @@ struct EvacuationRoutingView: View {
                     }
                 }
             }
+            .background(AppPalette.paper)
             .navigationTitle("Evacuation")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button { showingCarSimulation = true } label: { Image(systemName: "car.fill") }.accessibilityLabel("Open vehicle flood view") }
         }
+        .alert("Route unavailable", isPresented: Binding(get: { routingService.errorMessage != nil }, set: { if !$0 { routingService.errorMessage = nil } })) {
+            Button("Open JaxReady") { openURL(URL(string: "https://www.jaxready.com/")!); routingService.errorMessage = nil }
+            Button("Close", role: .cancel) { routingService.errorMessage = nil }
+        } message: { Text(routingService.errorMessage ?? "") }
         .sheet(isPresented: $showingRouteDetail) {
             if let route = selectedRoute {
                 RouteDetailView(route: route)
             }
         }
+        .sheet(isPresented: $showingRouteResearch) { RouteResearchLabView() }
         .sheet(isPresented: $showingCarSimulation) {
             CarEvacuationSimulationView()
         }
+    }
+
+    private func routeFeature(_ title: String, caption: String, icon: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: icon).font(.system(size: 25)).foregroundStyle(AppPalette.accent).frame(height: 34)
+            Text(title).font(AppType.label(14))
+            Text(caption).font(AppType.body(12)).foregroundStyle(AppPalette.ink.opacity(0.7))
+                .fixedSize(horizontal: false, vertical: true)
+        }.frame(maxWidth: .infinity, minHeight: 135, alignment: .topLeading).padding(16)
+            .background(color, in: RoundedRectangle(cornerRadius: 15))
     }
 
     // MARK: - AI Feature Pill
@@ -642,18 +565,19 @@ struct EvacuationRoutingView: View {
     private func aiFeaturePill(icon: String, text: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.subheadline)
-                .foregroundColor(.blue)
+                .font(.system(.subheadline, design: .default))
+                .foregroundColor(AppPalette.accent)
                 .frame(width: 28)
             Text(text)
-                .font(.subheadline)
-                .foregroundColor(.primary)
+                .font(.system(.subheadline, design: .default))
+                .foregroundColor(AppPalette.ink)
             Spacer()
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Color(.secondarySystemGroupedBackground))
-        .cornerRadius(10)
+        .background(AppPalette.paper)
+        .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
     }
 
     // MARK: - Route Map Preview
@@ -661,7 +585,7 @@ struct EvacuationRoutingView: View {
     private func routeMapPreview(_ route: EvacuationRoute) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Route Map Preview", systemImage: "map")
-                .font(.headline)
+                .font(.system(.headline, design: .default))
 
             Map(coordinateRegion: .constant(MKCoordinateRegion(
                 center: route.destination,
@@ -670,26 +594,29 @@ struct EvacuationRoutingView: View {
                 MapAnnotation(coordinate: pin.coordinate) {
                     VStack(spacing: 2) {
                         Image(systemName: "building.2.fill")
-                            .foregroundColor(.white)
+                            .foregroundColor(AppPalette.paper)
                             .padding(8)
-                            .background(Color.green)
+                            .background(AppPalette.ink)
                             .clipShape(Circle())
                         Text(pin.label)
-                            .font(.caption2)
+                            .font(.system(.caption2, design: .monospaced))
                             .fontWeight(.semibold)
                             .padding(.horizontal, 4)
-                            .background(Color(.systemBackground).opacity(0.8))
-                            .cornerRadius(4)
+                            .background(AppPalette.paper)
+                            .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
                     }
                 }
             }
             .frame(height: 180)
-            .cornerRadius(14)
+            .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
             .allowsHitTesting(false)
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground))
-        .cornerRadius(16)
+        .background(AppPalette.paper)
+        .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
     }
 
     // MARK: - AI Reasoning Card
@@ -698,17 +625,17 @@ struct EvacuationRoutingView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 Image(systemName: "brain")
-                    .font(.title3)
-                    .foregroundColor(.white)
+                    .font(.system(.title3, design: .default))
+                    .foregroundColor(AppPalette.paper)
                     .padding(9)
-                    .background(Color.blue.gradient)
+                    .background(AppPalette.accent)
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("AI Route Reasoning")
-                        .font(.headline)
-                    Text("Why this is your safest option")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                    Text("Route Assessment")
+                        .font(.system(.headline, design: .default))
+                    Text("About this route")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(AppPalette.ink)
                 }
                 Spacer()
                 if isGeneratingReasoning {
@@ -722,17 +649,18 @@ struct EvacuationRoutingView: View {
                         Image(systemName: "wand.and.stars")
                         Text("Explain Why This Route")
                     }
-                    .font(.subheadline)
-                    .foregroundColor(.blue)
+                    .font(.system(.subheadline, design: .default))
+                    .foregroundColor(AppPalette.accent)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
-                    .background(Color.blue.opacity(0.08))
-                    .cornerRadius(10)
+                    .background(AppPalette.paper)
+                    .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
                 }
             } else if !aiReasoning.isEmpty {
                 Text(aiReasoning)
-                    .font(.subheadline)
-                    .foregroundColor(.primary)
+                    .font(.system(.subheadline, design: .default))
+                    .foregroundColor(AppPalette.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -741,7 +669,7 @@ struct EvacuationRoutingView: View {
                 routeStatBadge(
                     icon: "arrow.up.right",
                     label: "Elev. Gain",
-                    value: "\(Int(route.elevationGain)) ft",
+                    value: "Unavailable",
                     color: .green
                 )
                 routeStatBadge(
@@ -759,8 +687,9 @@ struct EvacuationRoutingView: View {
             }
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground))
-        .cornerRadius(16)
+        .background(AppPalette.paper)
+        .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
         .onAppear {
             if aiReasoning.isEmpty {
                 generateAIReasoning(for: route)
@@ -771,51 +700,28 @@ struct EvacuationRoutingView: View {
     private func routeStatBadge(icon: String, label: String, value: String, color: Color) -> some View {
         VStack(spacing: 4) {
             Image(systemName: icon)
-                .font(.caption)
+                .font(.system(.caption, design: .monospaced))
                 .foregroundColor(color)
             Text(value)
-                .font(.caption)
+                .font(.system(.caption, design: .monospaced))
                 .fontWeight(.bold)
-                .foregroundColor(.primary)
+                .foregroundColor(AppPalette.ink)
             Text(label)
-                .font(.caption2)
-                .foregroundColor(.secondary)
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundColor(AppPalette.ink)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
         .background(color.opacity(0.08))
-        .cornerRadius(10)
+        .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
     }
 
     private func generateAIReasoning(for route: EvacuationRoute) {
-        isGeneratingReasoning = true
-        let prompt = """
-        You are an emergency evacuation AI. Explain in 2-3 concise sentences why this evacuation route was selected as the safest option:
-        - Destination: \(route.destinationName)
-        - Distance: \(route.formattedDistance)
-        - ETA: \(route.formattedTime)
-        - Elevation gain: \(Int(route.elevationGain)) ft (higher = safer from flooding)
-        - Route flood risk: \(route.floodRisk.rawValue)
-        - Critical segments: \(route.instructions.filter { $0.isCritical }.count) high-risk steps
-        Focus on why this center was chosen over alternatives and what makes this path optimal during a flood emergency.
-        """
-        AIRecoveryEngine.shared.chatWithContext(
-            userMessage: prompt,
-            visionResult: nil,
-            recoveryPlan: nil,
-            floodSeverity: 1
-        ) { responseText in
-            DispatchQueue.main.async {
-                isGeneratingReasoning = false
-                if !responseText.isEmpty {
-                    aiReasoning = responseText
-                } else {
-                    aiReasoning = "This route was selected because it minimizes flood exposure while routing to the nearest adequately-resourced evacuation center with medical and shelter facilities."
-                }
-            }
-        }
+        isGeneratingReasoning = false
+        aiReasoning = "Apple Maps provides these driving directions to a nearby reference facility. Alert screening uses approximate areas and may miss flooded roads. Shelter opening status, capacity and elevation are unavailable. Confirm current instructions with local officials before traveling."
     }
-    
+
     // MARK: - View Components
     
     private func routeSummaryCard(_ route: EvacuationRoute) -> some View {
@@ -823,24 +729,24 @@ struct EvacuationRoutingView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Destination")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(AppPalette.ink)
                     Text(route.destinationName)
-                        .font(.headline)
+                        .font(.system(.headline, design: .default))
                 }
                 
                 Spacer()
                 
                 VStack(alignment: .trailing, spacing: 4) {
                     Text("Flood Risk")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(AppPalette.ink)
                     HStack {
                         Circle()
                             .fill(route.floodRisk.color)
                             .frame(width: 8, height: 8)
                         Text(route.floodRisk.rawValue)
-                            .font(.subheadline)
+                            .font(.system(.subheadline, design: .default))
                             .fontWeight(.medium)
                     }
                 }
@@ -849,40 +755,41 @@ struct EvacuationRoutingView: View {
             HStack(spacing: 20) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Distance")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(AppPalette.ink)
                     Text(route.formattedDistance)
-                        .font(.headline)
+                        .font(.system(.headline, design: .default))
                 }
                 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Time")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(AppPalette.ink)
                     Text(route.formattedTime)
-                        .font(.headline)
+                        .font(.system(.headline, design: .default))
                 }
                 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Elevation Gain")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    Text("\(Int(route.elevationGain)) ft")
-                        .font(.headline)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(AppPalette.ink)
+                    Text("Unavailable")
+                        .font(.system(.headline, design: .default))
                 }
                 
                 Spacer()
             }
         }
         .padding()
-        .background(Color.blue.opacity(0.1))
-        .cornerRadius(12)
+        .background(AppPalette.paper)
+        .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
     }
     
     private func routeInstructionsCard(_ route: EvacuationRoute) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Route Instructions")
-                .font(.headline)
+                .font(.system(.headline, design: .default))
                 .padding(.horizontal)
             
             ForEach(Array(route.instructions.prefix(5).enumerated()), id: \.element.id) { index, instruction in
@@ -890,36 +797,36 @@ struct EvacuationRoutingView: View {
                     // Step number
                     ZStack {
                         Circle()
-                            .fill(instruction.isCritical ? Color.red : Color.blue)
+                            .fill(instruction.isCritical ? AppPalette.ink : AppPalette.accent)
                             .frame(width: 24, height: 24)
                         Text("\(instruction.step)")
-                            .font(.caption)
+                            .font(.system(.caption, design: .monospaced))
                             .fontWeight(.semibold)
-                            .foregroundColor(.white)
+                            .foregroundColor(AppPalette.paper)
                     }
                     
                     VStack(alignment: .leading, spacing: 4) {
                         Text(instruction.instruction)
-                            .font(.subheadline)
+                            .font(.system(.subheadline, design: .default))
                         
                         HStack(spacing: 12) {
                             Text("\(instruction.distance * 0.000621371, specifier: "%.1f") mi")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundColor(AppPalette.ink)
                             
                             Text("\(Int(instruction.estimatedTime / 60)) min")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundColor(AppPalette.ink)
                             
                             if instruction.isCritical {
                                 HStack(spacing: 4) {
                                     Image(systemName: "exclamationmark.triangle.fill")
-                                        .font(.caption)
+                                        .font(.system(.caption, design: .monospaced))
                                     Text("High Risk")
-                                        .font(.caption)
+                                        .font(.system(.caption, design: .monospaced))
                                         .fontWeight(.medium)
                                 }
-                                .foregroundColor(.red)
+                                .foregroundColor(AppPalette.ink)
                             }
                         }
                     }
@@ -928,8 +835,9 @@ struct EvacuationRoutingView: View {
                 }
                 .padding(.horizontal)
                 .padding(.vertical, 8)
-                .background(instruction.isCritical ? Color.red.opacity(0.1) : Color.clear)
+                .background(instruction.isCritical ? AppPalette.ink : Color.clear)
                 .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
             }
             
             if route.instructions.count > 5 {
@@ -937,8 +845,8 @@ struct EvacuationRoutingView: View {
                     selectedRoute = route
                     showingRouteDetail = true
                 }
-                .font(.subheadline)
-                .foregroundColor(.blue)
+                .font(.system(.subheadline, design: .default))
+                .foregroundColor(AppPalette.accent)
                 .padding(.horizontal)
             }
         }
@@ -947,41 +855,42 @@ struct EvacuationRoutingView: View {
     private func safetyInfoCard(_ route: EvacuationRoute) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Safety Information")
-                .font(.headline)
+                .font(.system(.headline, design: .default))
             
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
-                    Text("Route avoids known flood zones")
-                        .font(.subheadline)
+                        .foregroundColor(AppPalette.ink)
+                    Text("Alert screening cannot confirm road safety")
+                        .font(.system(.subheadline, design: .default))
                 }
                 
                 HStack {
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
-                    Text("Elevation gain: \(Int(route.elevationGain)) feet")
-                        .font(.subheadline)
+                        .foregroundColor(AppPalette.ink)
+                    Text("Elevation data unavailable")
+                        .font(.system(.subheadline, design: .default))
                 }
                 
                 HStack {
                     Image(systemName: route.floodRisk == .low ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .foregroundColor(route.floodRisk == .low ? .green : .orange)
                     Text("Overall flood risk: \(route.floodRisk.rawValue)")
-                        .font(.subheadline)
+                        .font(.system(.subheadline, design: .default))
                 }
                 
                 HStack {
                     Image(systemName: "info.circle.fill")
-                        .foregroundColor(.blue)
+                        .foregroundColor(AppPalette.accent)
                     Text("Estimated arrival: \(formatArrivalTime(route.estimatedTime))")
-                        .font(.subheadline)
+                        .font(.system(.subheadline, design: .default))
                 }
             }
         }
         .padding()
-        .background(Color.green.opacity(0.1))
-        .cornerRadius(12)
+        .background(AppPalette.paper)
+        .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
     }
     
     private func actionButtons(_ route: EvacuationRoute) -> some View {
@@ -995,9 +904,10 @@ struct EvacuationRoutingView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding()
-                .background(Color.blue)
-                .foregroundColor(.white)
-                .cornerRadius(12)
+                .background(AppPalette.accent)
+                .foregroundColor(AppPalette.paper)
+                .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
             }
             
             Button(action: {
@@ -1010,9 +920,10 @@ struct EvacuationRoutingView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding()
-                .background(Color.gray.opacity(0.2))
-                .foregroundColor(.primary)
-                .cornerRadius(12)
+                .background(AppPalette.paper)
+                .foregroundColor(AppPalette.ink)
+                .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
             }
         }
     }
@@ -1060,32 +971,33 @@ struct RouteDetailView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Text("Step \(instruction.step)")
-                                    .font(.headline)
+                                    .font(.system(.headline, design: .default))
                                 Spacer()
                                 if instruction.isCritical {
                                     Text("HIGH RISK")
-                                        .font(.caption)
+                                        .font(.system(.caption, design: .monospaced))
                                         .fontWeight(.bold)
-                                        .foregroundColor(.white)
+                                        .foregroundColor(AppPalette.paper)
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 4)
-                                        .background(Color.red)
-                                        .cornerRadius(4)
+                                        .background(AppPalette.ink)
+                                        .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
                                 }
                             }
                             
                             Text(instruction.instruction)
-                                .font(.subheadline)
+                                .font(.system(.subheadline, design: .default))
                             
                             HStack {
                                 Text("\(instruction.distance * 0.000621371, specifier: "%.1f") mi")
                                 Text("•")
                                 Text("\(Int(instruction.estimatedTime / 60)) min")
                                 Text("•")
-                                Text("\(Int(instruction.elevation)) ft elevation")
+                                Text("Elevation unavailable")
                             }
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundColor(AppPalette.ink)
                         }
                         .padding(.vertical, 4)
                     }
@@ -1105,181 +1017,7 @@ struct RouteDetailView: View {
 }
 
 struct CarEvacuationSimulationView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var currentFloodHeight: Float = 0.0
-    @State private var isAnimating = false
-    @State private var selectedScenario: FloodScenario = .minor
-    @State private var showingFacts = false
-    
-    enum FloodScenario: String, CaseIterable {
-        case minor = "Minor Flood (1-2 ft)"
-        case moderate = "Moderate Flood (3-4 ft)"
-        case major = "Major Flood (5-6 ft)"
-        case catastrophic = "Catastrophic (7+ ft)"
-        
-        var floodHeight: Float {
-            switch self {
-            case .minor: return 1.5
-            case .moderate: return 3.5
-            case .major: return 5.5
-            case .catastrophic: return 8.0
-            }
-        }
-        
-        var color: Color {
-            switch self {
-            case .minor: return .green
-            case .moderate: return .yellow
-            case .major: return .orange
-            case .catastrophic: return .red
-            }
-        }
-    }
-    
-    var body: some View {
-        NavigationView {
-            VStack(spacing: 0) {
-                VStack(spacing: 8) {
-                    Text("Vehicle Flood Safety Simulator")
-                        .font(.largeTitle)
-                        .fontWeight(.bold)
-                    
-                    Text("Learn how different vehicles handle flood conditions")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .padding()
-                
-                VStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Flood Scenario")
-                            .font(.headline)
-                        
-                        Picker("Scenario", selection: $selectedScenario) {
-                            ForEach(FloodScenario.allCases, id: \.self) { scenario in
-                                Text(scenario.rawValue).tag(scenario)
-                            }
-                        }
-                        .pickerStyle(SegmentedPickerStyle())
-                        .onChange(of: selectedScenario) { _, newScenario in
-                            withAnimation(.easeInOut(duration: 1.0)) {
-                                currentFloodHeight = newScenario.floodHeight
-                            }
-                        }
-                    }
-                    
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Flood Height: \(String(format: "%.1f", currentFloodHeight)) ft")
-                            .font(.headline)
-                        
-                        Slider(value: $currentFloodHeight, in: 0...10, step: 0.1)
-                            .accentColor(selectedScenario.color)
-                    }
-                    
-                    HStack(spacing: 16) {
-                        Button(action: {
-                            withAnimation(.easeInOut(duration: 1.0)) {
-                                isAnimating.toggle()
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: isAnimating ? "pause.fill" : "play.fill")
-                                Text(isAnimating ? "Pause" : "Play")
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(Color.blue)
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
-                        }
-                        
-                        Button(action: {
-                            withAnimation(.easeInOut(duration: 1.0)) {
-                                currentFloodHeight = selectedScenario.floodHeight
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "arrow.clockwise")
-                                Text("Reset")
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(Color.gray)
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
-                        }
-                        
-                        Button(action: {
-                            showingFacts = true
-                        }) {
-                            HStack {
-                                Image(systemName: "info.circle")
-                                Text("Facts")
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(Color.orange)
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
-                        }
-                    }
-                }
-                .padding()
-                
-                CarEvacuationSceneView(
-                    floodHeight: currentFloodHeight,
-                    isAnimating: isAnimating
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black.opacity(0.1))
-                .cornerRadius(12)
-                .padding()
-                
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Current Status")
-                        .font(.headline)
-                    
-                    Text(getVehicleStatusText())
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.leading)
-                }
-                .padding()
-                .background(Color.gray.opacity(0.1))
-                .cornerRadius(8)
-                .padding(.horizontal)
-            }
-            .navigationTitle("Car Evacuation")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                }
-            }
-        }
-        .sheet(isPresented: $showingFacts) {
-            FloodSafetyFactsView()
-        }
-    }
-    
-    private func getVehicleStatusText() -> String {
-        let height = currentFloodHeight
-        
-        if height < 1.0 {
-            return "All vehicles can safely navigate. Most cars can handle up to 6 inches of water."
-        } else if height < 2.0 {
-            return "Sedans and compacts are at risk. SUVs and trucks can still navigate safely."
-        } else if height < 3.0 {
-            return "Only high-clearance vehicles (SUVs, trucks) should attempt to drive. Risk of engine damage increases."
-        } else if height < 4.0 {
-            return "Dangerous conditions. Most vehicles will stall or float. Evacuation on foot recommended."
-        } else {
-            return "Extremely dangerous. Vehicles will float and be swept away. Immediate evacuation required."
-        }
-    }
+    var body: some View { FloodLabView(vehicleMode: true, initialDepth: 0.5) }
 }
 
 struct FloodSafetyFactsView: View {
@@ -1291,12 +1029,12 @@ struct FloodSafetyFactsView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Critical Flood Safety Facts")
-                            .font(.title2)
+                            .font(.system(.title2, design: .default))
                             .fontWeight(.bold)
                         
                         Text("Knowledge that could save your life")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .font(.system(.subheadline, design: .default))
+                            .foregroundColor(AppPalette.ink)
                     }
                     
                     VStack(alignment: .leading, spacing: 16) {
@@ -1345,7 +1083,7 @@ struct FloodSafetyFactsView: View {
                     
                     VStack(alignment: .leading, spacing: 12) {
                         Text("What to Do Instead")
-                            .font(.headline)
+                            .font(.system(.headline, design: .default))
                         
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(alignment: .top) {
@@ -1378,11 +1116,12 @@ struct FloodSafetyFactsView: View {
                                 Text("Never attempt to walk through moving water")
                             }
                         }
-                        .font(.subheadline)
+                        .font(.system(.subheadline, design: .default))
                     }
                     .padding()
-                    .background(Color.blue.opacity(0.1))
-                    .cornerRadius(12)
+                    .background(AppPalette.paper)
+                    .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
                 }
                 .padding()
             }
@@ -1410,210 +1149,29 @@ struct FactCard: View {
             HStack {
                 Image(systemName: icon)
                     .foregroundColor(color)
-                    .font(.title2)
+                    .font(.system(.title2, design: .default))
                 
                 Text(title)
-                    .font(.headline)
+                    .font(.system(.headline, design: .default))
                     .fontWeight(.semibold)
             }
             
             Text(fact)
-                .font(.subheadline)
-                .foregroundColor(.secondary)
+                .font(.system(.subheadline, design: .default))
+                .foregroundColor(AppPalette.ink)
         }
         .padding()
         .background(color.opacity(0.1))
-        .cornerRadius(12)
+        .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppPalette.accent.opacity(0.3), lineWidth: AppPalette.rule))
     }
 }
 
-struct CarEvacuationSceneView: UIViewRepresentable {
+struct CarEvacuationSceneView: View {
     let floodHeight: Float
     let isAnimating: Bool
-    
-    func makeUIView(context: Context) -> SCNView {
-        let sceneView = SCNView()
-        sceneView.scene = createCarEvacuationScene()
-        sceneView.allowsCameraControl = true
-        sceneView.autoenablesDefaultLighting = true
-        sceneView.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.1)
-        
-        let camera = SCNCamera()
-        let cameraNode = SCNNode()
-        cameraNode.camera = camera
-        cameraNode.position = SCNVector3(0, 5, 10)
-        cameraNode.look(at: SCNVector3(0, 0, 0))
-        sceneView.pointOfView = cameraNode
-        
-        return sceneView
-    }
-    
-    func updateUIView(_ uiView: SCNView, context: Context) {
-        updateFloodHeight(uiView.scene, height: floodHeight)
-        updateCarAnimations(uiView.scene, isAnimating: isAnimating)
-    }
-    
-    private func createCarEvacuationScene() -> SCNScene {
-        let scene = SCNScene()
-        
-        let groundGeometry = SCNPlane(width: 20, height: 20)
-        groundGeometry.firstMaterial?.diffuse.contents = UIColor(red: 0.4, green: 0.2, blue: 0.1, alpha: 1.0)
-        let ground = SCNNode(geometry: groundGeometry)
-        ground.rotation = SCNVector4(1, 0, 0, -Float.pi/2)
-        scene.rootNode.addChildNode(ground)
-        
-        addEvacuationCars(to: scene)
-        addLighting(to: scene)
-        
-        return scene
-    }
-    
-    private func addEvacuationCars(to scene: SCNScene) {
-        let carTypes: [(String, Float, UIColor)] = [
-            ("Sedan", 1.0, .blue),
-            ("SUV", 1.5, .green),
-            ("Truck", 2.0, .red),
-            ("Compact", 0.8, .yellow),
-            ("Van", 1.8, .purple)
-        ]
-        
-        for (index, (type, floodThreshold, color)) in carTypes.enumerated() {
-            let car = createEvacuationCar(type: type, color: color, floodThreshold: floodThreshold)
-            car.position = SCNVector3(Float(index - 2) * 3, 0, 0)
-            scene.rootNode.addChildNode(car)
-        }
-    }
-    
-    private func createEvacuationCar(type: String, color: UIColor, floodThreshold: Float) -> SCNNode {
-        let carNode = SCNNode()
-        
-        let width: Float = 1.8
-        let height: Float = 1.2
-        let length: Float = 4.0
-        
-        let bodyGeometry = SCNBox(width: CGFloat(width), height: CGFloat(height), length: CGFloat(length), chamferRadius: 0.1)
-        bodyGeometry.firstMaterial?.diffuse.contents = color
-        let body = SCNNode(geometry: bodyGeometry)
-        body.position = SCNVector3(0, height/2, 0)
-        carNode.addChildNode(body)
-        
-        for i in 0..<4 {
-            let wheelGeometry = SCNCylinder(radius: 0.3, height: 0.2)
-            wheelGeometry.firstMaterial?.diffuse.contents = UIColor.black
-            let wheel = SCNNode(geometry: wheelGeometry)
-            let x = i < 2 ? -width/2 + 0.3 : width/2 - 0.3
-            let z = i % 2 == 0 ? -length/2 + 0.3 : length/2 - 0.3
-            wheel.position = SCNVector3(Float(x), 0.1, Float(z))
-            carNode.addChildNode(wheel)
-        }
-        
-        let windshieldGeometry = SCNBox(width: CGFloat(width * 0.8), height: CGFloat(height * 0.6), length: 0.05, chamferRadius: 0)
-        windshieldGeometry.firstMaterial?.diffuse.contents = UIColor.cyan.withAlphaComponent(0.7)
-        let windshield = SCNNode(geometry: windshieldGeometry)
-        windshield.position = SCNVector3(0, height * 0.7, length/2 - 0.1)
-        carNode.addChildNode(windshield)
-        
-        carNode.name = "\(type)_\(floodThreshold)"
-        
-        return carNode
-    }
-    
-    private func addLighting(to scene: SCNScene) {
-        let ambientLight = SCNLight()
-        ambientLight.type = .ambient
-        ambientLight.color = UIColor.white
-        ambientLight.intensity = 300
-        let ambientNode = SCNNode()
-        ambientNode.light = ambientLight
-        scene.rootNode.addChildNode(ambientNode)
-        
-        let directionalLight = SCNLight()
-        directionalLight.type = .directional
-        directionalLight.color = UIColor.white
-        directionalLight.intensity = 1000
-        directionalLight.castsShadow = true
-        let directionalNode = SCNNode()
-        directionalNode.light = directionalLight
-        directionalNode.position = SCNVector3(5, 10, 5)
-        directionalNode.look(at: SCNVector3(0, 0, 0))
-        scene.rootNode.addChildNode(directionalNode)
-    }
-    
-    private func updateFloodHeight(_ scene: SCNScene?, height: Float) {
-        guard let scene = scene else { return }
-        
-        scene.rootNode.childNodes.filter { $0.name == "water" }.forEach { $0.removeFromParentNode() }
-        
-        if height > 0 {
-            let waterGeometry = SCNPlane(width: 20, height: 20)
-            waterGeometry.firstMaterial?.diffuse.contents = UIColor.blue.withAlphaComponent(0.6)
-            let water = SCNNode(geometry: waterGeometry)
-            water.name = "water"
-            water.position = SCNVector3(0, height * 0.3048, 0)
-            water.rotation = SCNVector4(1, 0, 0, -Float.pi/2)
-            scene.rootNode.addChildNode(water)
-        }
-    }
-    
-    private func updateCarAnimations(_ scene: SCNScene?, isAnimating: Bool) {
-        guard let scene = scene else { return }
-        
-        for node in scene.rootNode.childNodes {
-            if let name = node.name, name.contains("_") {
-                let components = name.split(separator: "_")
-                if components.count >= 2,
-                   let threshold = Float(String(components[1])) {
-                    
-                    node.removeAllActions()
-                    
-                    if isAnimating {
-                        let carStatus = getCarStatus(floodHeight: floodHeight, threshold: threshold)
-                        addCarAnimation(to: node, status: carStatus)
-                    }
-                }
-            }
-        }
-    }
-    
-    private func getCarStatus(floodHeight: Float, threshold: Float) -> CarStatus {
-        if floodHeight < threshold {
-            return .safe
-        } else if floodHeight < threshold + 1.0 {
-            return .stuck
-        } else {
-            return .floating
-        }
-    }
-    
-    private func addCarAnimation(to carNode: SCNNode, status: CarStatus) {
-        switch status {
-        case .safe:
-            let moveAction = SCNAction.moveBy(x: 0, y: 0, z: 2, duration: 2.0)
-            let returnAction = SCNAction.moveBy(x: 0, y: 0, z: -2, duration: 2.0)
-            let sequence = SCNAction.sequence([moveAction, returnAction])
-            carNode.runAction(SCNAction.repeatForever(sequence))
-            
-        case .stuck:
-            let struggleAction = SCNAction.sequence([
-                SCNAction.rotateBy(x: 0, y: 0, z: 0.1, duration: 0.5),
-                SCNAction.rotateBy(x: 0, y: 0, z: -0.2, duration: 0.5),
-                SCNAction.rotateBy(x: 0, y: 0, z: 0.1, duration: 0.5)
-            ])
-            carNode.runAction(SCNAction.repeatForever(struggleAction))
-            
-        case .floating:
-            let floatingAction = SCNAction.sequence([
-                SCNAction.moveBy(x: 0, y: 0.1, z: 0, duration: 1.0),
-                SCNAction.moveBy(x: 0, y: -0.1, z: 0, duration: 1.0)
-            ])
-            carNode.runAction(SCNAction.repeatForever(floatingAction))
-        }
-    }
-    
-    enum CarStatus {
-        case safe
-        case stuck
-        case floating
+    var body: some View {
+        FloodWorldView(depth: Double(floodHeight), vehicleMode: true, playing: isAnimating, cameraPreset: 0, showScale: true)
     }
 }
 

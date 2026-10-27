@@ -27,13 +27,15 @@ enum EmergencyCategory: String, CaseIterable, Identifiable {
 
 let categorizedAidResources: [EmergencyCategory: [AidResource]] = [
     .floodRelief: [
-        AidResource(name: "Texas Flood Relief Fund",
-                    phone: "123-456-7890",
-                    website: "https://texasfloodrelief.org",
-                    description: "Financial aid and supplies for flood victims."),
-        AidResource(name: "American Red Cross Texas",
+        AidResource(name: "JaxReady · Jacksonville",
+                    phone: "", website: "https://www.jaxready.com/",
+                    description: "Official local alerts, evacuation zones and announced shelter openings."),
+        AidResource(name: "St. Johns County Emergency Management",
+                    phone: "", website: "https://www.sjcfl.us/evacuation-information/",
+                    description: "Official evacuation information for St. Johns County."),
+        AidResource(name: "American Red Cross",
                     phone: "1-800-733-2767",
-                    website: "https://www.redcross.org/local/texas.html",
+                    website: "https://www.redcross.org/",
                     description: "Disaster relief and emergency services."),
         AidResource(name: "Salvation Army Disaster Services",
                     phone: "1-800-725-2769",
@@ -61,23 +63,20 @@ let categorizedAidResources: [EmergencyCategory: [AidResource]] = [
                     description: "Support for mental health concerns.")
     ],
     .utilities: [
-        AidResource(name: "Texas 211 (Essential Services)",
+        AidResource(name: "United Way Northeast Florida 211",
                     phone: "211",
-                    website: "https://www.211texas.org",
+                    website: "https://unitedwaynefl.org/get-help/",
                     description: "Find local food, shelter, housing, and utilities."),
-        AidResource(name: "Texas Housing & Emergency Shelter",
-                    phone: "1-877-541-7905",
-                    website: "https://www.yourtexasbenefits.com",
-                    description: "Assistance with rent, shelters, and housing.")
+
     ],
     .government: [
         AidResource(name: "FEMA Disaster Assistance",
                     phone: "1-800-621-3362",
                     website: "https://www.disasterassistance.gov",
                     description: "Federal aid and recovery resources."),
-        AidResource(name: "Texas Division of Emergency Management",
-                    phone: "512-424-2208",
-                    website: "https://tdem.texas.gov",
+        AidResource(name: "Florida Division of Emergency Management",
+                    phone: "",
+                    website: "https://www.floridadisaster.org/",
                     description: "State-wide emergency response coordination.")
     ]
 ]
@@ -86,7 +85,7 @@ struct AidResourcesView: View {
     @Environment(\.openURL) var openURL
 
     var body: some View {
-        NavigationView {
+        Group {
             List {
                 ForEach(EmergencyCategory.allCases) { category in
                     if let resources = categorizedAidResources[category] {
@@ -94,11 +93,11 @@ struct AidResourcesView: View {
                             ForEach(resources) { resource in
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text(resource.name)
-                                        .font(.headline)
+                                        .font(.system(.headline, design: .default))
                                     if let desc = resource.description {
                                         Text(desc)
-                                            .font(.subheadline)
-                                            .foregroundColor(.secondary)
+                                            .font(.system(.subheadline, design: .default))
+                                            .foregroundColor(AppPalette.ink)
                                     }
                                     HStack(spacing: 20) {
                                         if !resource.phone.isEmpty {
@@ -108,7 +107,7 @@ struct AidResourcesView: View {
                                                 }
                                             } label: {
                                                 Label(resource.phone, systemImage: "phone.fill")
-                                                    .foregroundColor(.blue)
+                                                    .foregroundColor(AppPalette.ink)
                                             }
                                         }
                                         if !resource.website.isEmpty {
@@ -118,19 +117,24 @@ struct AidResourcesView: View {
                                                 }
                                             } label: {
                                                 Label("Website", systemImage: "globe")
-                                                    .foregroundColor(.blue)
+                                                    .foregroundColor(AppPalette.ink)
                                             }
                                         }
                                     }
                                 }
-                                .padding(.vertical, 8)
+                                .padding(.vertical, 12)
+                                .buttonStyle(.borderless)
                             }
                         }
                     }
                 }
             }
-            .navigationTitle("Aid Resources")
-            .navigationBarTitleDisplayMode(.large)
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(AppPalette.paper)
+            .tint(AppPalette.accent)
+            .navigationTitle("Local support")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 }

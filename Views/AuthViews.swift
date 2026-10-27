@@ -7,7 +7,7 @@ struct LoginView: View {
     
     var body: some View {
         ZStack {
-            Color.blue.opacity(0.1).ignoresSafeArea()
+            AppPalette.paper.ignoresSafeArea()
             
             VStack(spacing: 30) {
                 // Header
@@ -16,16 +16,16 @@ struct LoginView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: 60, height: 60)
-                        .foregroundColor(.green)
+                        .foregroundColor(AppPalette.ink)
                     
                     Text("Welcome Back")
-                        .font(.largeTitle)
+                        .font(AppType.heading(30))
                         .fontWeight(.bold)
                     
                     Text("Sign in to continue your recovery journey")
-                        .font(.headline)
+                        .font(.system(.headline, design: .default))
                         .multilineTextAlignment(.center)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(AppPalette.ink)
                         .padding(.horizontal)
                 }
                 
@@ -33,7 +33,7 @@ struct LoginView: View {
                 VStack(spacing: 20) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Email")
-                            .font(.subheadline)
+                            .font(.system(.subheadline, design: .default))
                             .fontWeight(.medium)
                         
                         TextField("Enter your email", text: $authViewModel.email)
@@ -44,7 +44,7 @@ struct LoginView: View {
                     
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Password")
-                            .font(.subheadline)
+                            .font(.system(.subheadline, design: .default))
                             .fontWeight(.medium)
                         
                         SecureField("Enter your password", text: $authViewModel.password)
@@ -53,8 +53,8 @@ struct LoginView: View {
                     
                     if !authViewModel.errorMessage.isEmpty {
                         Text(authViewModel.errorMessage)
-                            .foregroundColor(.red)
-                            .font(.caption)
+                            .foregroundColor(AppPalette.ink)
+                            .font(.system(.caption, design: .monospaced))
                             .multilineTextAlignment(.center)
                     }
                     
@@ -65,16 +65,17 @@ struct LoginView: View {
                             if authViewModel.isLoading {
                                 ProgressView()
                                     .scaleEffect(0.8)
-                                    .foregroundColor(.white)
+                                    .foregroundColor(AppPalette.paper)
                             } else {
                                 Text("Sign In")
                             }
                         }
-                        .foregroundColor(.white)
+                        .foregroundColor(AppPalette.paper)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(Color.blue)
-                        .cornerRadius(12)
+                        .background(AppPalette.ink)
+                        .cornerRadius(10)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                     }
                     .disabled(authViewModel.isLoading || authViewModel.email.isEmpty || authViewModel.password.isEmpty)
                 }
@@ -83,15 +84,15 @@ struct LoginView: View {
                 // Sign Up Link
                 HStack {
                     Text("Don't have an account?")
-                        .foregroundColor(.secondary)
+                        .foregroundColor(AppPalette.ink)
                     
                     Button("Sign Up") {
                         showingSignUp = true
                     }
-                    .foregroundColor(.blue)
+                    .foregroundColor(AppPalette.ink)
                     .fontWeight(.medium)
                 }
-                .font(.subheadline)
+                .font(.system(.subheadline, design: .default))
                 
                 Spacer()
             }
@@ -110,7 +111,7 @@ struct SignUpView: View {
     
     var body: some View {
         ZStack {
-            Color.blue.opacity(0.1).ignoresSafeArea()
+            AppPalette.paper.ignoresSafeArea()
             
             VStack(spacing: 30) {
                 // Header
@@ -119,16 +120,16 @@ struct SignUpView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: 60, height: 60)
-                        .foregroundColor(.green)
+                        .foregroundColor(AppPalette.ink)
                     
                     Text("Join Resilient Roots")
-                        .font(.largeTitle)
+                        .font(AppType.heading(30))
                         .fontWeight(.bold)
                     
                     Text("Create an account to start your recovery journey")
-                        .font(.headline)
+                        .font(.system(.headline, design: .default))
                         .multilineTextAlignment(.center)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(AppPalette.ink)
                         .padding(.horizontal)
                 }
                 
@@ -137,7 +138,7 @@ struct SignUpView: View {
                     HStack(spacing: 15) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("First Name")
-                                .font(.subheadline)
+                                .font(.system(.subheadline, design: .default))
                                 .fontWeight(.medium)
                             
                             TextField("First name", text: $authViewModel.firstName)
@@ -146,7 +147,7 @@ struct SignUpView: View {
                         
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Last Name")
-                                .font(.subheadline)
+                                .font(.system(.subheadline, design: .default))
                                 .fontWeight(.medium)
                             
                             TextField("Last name", text: $authViewModel.lastName)
@@ -156,7 +157,7 @@ struct SignUpView: View {
                     
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Email")
-                            .font(.subheadline)
+                            .font(.system(.subheadline, design: .default))
                             .fontWeight(.medium)
                         
                         TextField("Enter your email", text: $authViewModel.email)
@@ -167,7 +168,7 @@ struct SignUpView: View {
                     
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Password")
-                            .font(.subheadline)
+                            .font(.system(.subheadline, design: .default))
                             .fontWeight(.medium)
                         
                         SecureField("Create a password", text: $authViewModel.password)
@@ -176,8 +177,8 @@ struct SignUpView: View {
                     
                     if !authViewModel.errorMessage.isEmpty {
                         Text(authViewModel.errorMessage)
-                            .foregroundColor(.red)
-                            .font(.caption)
+                            .foregroundColor(AppPalette.ink)
+                            .font(.system(.caption, design: .monospaced))
                             .multilineTextAlignment(.center)
                     }
                     
@@ -188,16 +189,17 @@ struct SignUpView: View {
                             if authViewModel.isLoading {
                                 ProgressView()
                                     .scaleEffect(0.8)
-                                    .foregroundColor(.white)
+                                    .foregroundColor(AppPalette.paper)
                             } else {
                                 Text("Create Account")
                             }
                         }
-                        .foregroundColor(.white)
+                        .foregroundColor(AppPalette.paper)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(Color.blue)
-                        .cornerRadius(12)
+                        .background(AppPalette.ink)
+                        .cornerRadius(10)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                     }
                     .disabled(authViewModel.isLoading || authViewModel.email.isEmpty || authViewModel.password.isEmpty || authViewModel.firstName.isEmpty || authViewModel.lastName.isEmpty)
                 }
@@ -206,15 +208,15 @@ struct SignUpView: View {
                 // Sign In Link
                 HStack {
                     Text("Already have an account?")
-                        .foregroundColor(.secondary)
+                        .foregroundColor(AppPalette.ink)
                     
                     Button("Sign In") {
                         dismiss()
                     }
-                    .foregroundColor(.blue)
+                    .foregroundColor(AppPalette.ink)
                     .fontWeight(.medium)
                 }
-                .font(.subheadline)
+                .font(.system(.subheadline, design: .default))
                 
                 Spacer()
             }
@@ -227,19 +229,15 @@ struct SignUpView: View {
 // MARK: - Auth Container View
 struct AuthContainerView: View {
     @StateObject private var supabaseService = SupabaseService.shared
-    @State private var showingSplash = true
+    @AppStorage("hasSeenWelcome") private var hasSeenWelcome = false
     
     var body: some View {
         Group {
-            if showingSplash {
-                SplashView()
-                    .onAppear {
-                        // Show splash for 2 seconds, then check auth
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                            supabaseService.checkSession()
-                            showingSplash = false
-                        }
-                    }
+            if !hasSeenWelcome {
+                SplashView {
+                    supabaseService.checkSession()
+                    hasSeenWelcome = true
+                }
             } else {
                 // DEMO MODE: go straight to ContentView.
                 // To re-enable login, replace ContentView() with the switch block below.
@@ -256,7 +254,7 @@ struct AuthContainerView: View {
                 case .error(let message):
                     VStack {
                         Text("Error: \(message)")
-                            .foregroundColor(.red)
+                            .foregroundColor(AppPalette.ink)
                         Button("Retry") {
                             supabaseService.checkSession()
                         }

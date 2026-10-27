@@ -44,18 +44,18 @@ struct FinancialAssistanceView: View {
     private var floodRiskBanner: some View {
         HStack {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundColor(.red)
+                .foregroundColor(AppPalette.ink)
             Text("High flood risk detected in your area")
-                .font(.headline)
-                .foregroundColor(.red)
+                .font(.system(.headline, design: .default))
+                .foregroundColor(AppPalette.ink)
             Spacer()
             Button("Dismiss") {
                 showingFloodAlert = false
             }
-            .foregroundColor(.red)
+            .foregroundColor(AppPalette.ink)
         }
         .padding()
-        .background(Color.red.opacity(0.1))
+        .background(AppPalette.paper)
     }
     
     private func checkFloodRisk() {
@@ -77,12 +77,12 @@ struct FinancialImpact3DView: View {
             VStack(spacing: 0) {
                 VStack(spacing: 8) {
                     Text("3D Financial Impact Visualizer")
-                        .font(.largeTitle)
+                        .font(.system(.largeTitle, design: .default))
                         .fontWeight(.bold)
                     
                     Text("Interactive visualization of flood damage costs")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .font(.system(.subheadline, design: .default))
+                        .foregroundColor(AppPalette.ink)
                         .multilineTextAlignment(.center)
                 }
                 .padding()
@@ -91,12 +91,13 @@ struct FinancialImpact3DView: View {
                     FinancialImpact3DSceneView(estimate: estimate, selectedCategory: $selectedCategory)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color.black.opacity(0.1))
-                        .cornerRadius(12)
+                        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                         .padding()
                     
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Damage Categories")
-                            .font(.headline)
+                            .font(.system(.headline, design: .default))
                         
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 12) {
@@ -106,18 +107,19 @@ struct FinancialImpact3DView: View {
                                     }) {
                                         VStack(spacing: 4) {
                                             Text(category.capitalized)
-                                                .font(.caption)
+                                                .font(.system(.caption, design: .monospaced))
                                                 .fontWeight(.medium)
                                             
                                             Text("$\(Int(estimate.categories[category]?[0] ?? 0)) - $\(Int(estimate.categories[category]?[1] ?? 0))")
-                                                .font(.caption2)
-                                                .foregroundColor(.secondary)
+                                                .font(.system(.caption2, design: .monospaced))
+                                                .foregroundColor(AppPalette.ink)
                                         }
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 8)
-                                        .background(selectedCategory == category ? Color.blue : Color.gray.opacity(0.2))
+                                        .background(selectedCategory == category ? AppPalette.accent : AppPalette.ink)
                                         .foregroundColor(selectedCategory == category ? .white : .primary)
-                                        .cornerRadius(8)
+                                        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                                     }
                                 }
                             }
@@ -129,15 +131,15 @@ struct FinancialImpact3DView: View {
                     VStack(spacing: 20) {
                         Image(systemName: "chart.bar.fill")
                             .font(.system(size: 60))
-                            .foregroundColor(.gray)
+                            .foregroundColor(AppPalette.ink)
                         
                         Text("Generate a damage estimate first")
-                            .font(.headline)
-                            .foregroundColor(.secondary)
+                            .font(.system(.headline, design: .default))
+                            .foregroundColor(AppPalette.ink)
                         
                         Text("Create an estimate to see the 3D visualization")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .font(.system(.subheadline, design: .default))
+                            .foregroundColor(AppPalette.ink)
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -314,7 +316,7 @@ struct DamageEstimatorPanel: View {
     private var propertyInfoSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Property Information")
-                .font(.headline)
+                .font(.system(.headline, design: .default))
             
             Picker("Property Type", selection: $propertyType) {
                 ForEach(PropertyType.allCases, id: \.self) { type in
@@ -331,14 +333,15 @@ struct DamageEstimatorPanel: View {
             }
         }
         .padding()
-        .background(Color(.systemGray6))
-        .cornerRadius(12)
+        .background(AppPalette.paper)
+        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
     }
     
     private var damageCategoriesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Affected Areas")
-                .font(.headline)
+                .font(.system(.headline, design: .default))
             
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), spacing: 8) {
                 ForEach(availableCategories, id: \.self) { category in
@@ -353,30 +356,32 @@ struct DamageEstimatorPanel: View {
                             Image(systemName: selectedCategories.contains(category) ? "checkmark.square.fill" : "square")
                                 .foregroundColor(selectedCategories.contains(category) ? .blue : .gray)
                             Text(category.capitalized)
-                                .font(.subheadline)
+                                .font(.system(.subheadline, design: .default))
                             Spacer()
                         }
                         .padding()
-                        .background(selectedCategories.contains(category) ? Color.blue.opacity(0.1) : Color.clear)
-                        .cornerRadius(8)
+                        .background(selectedCategories.contains(category) ? AppPalette.paper : Color.clear)
+                        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(selectedCategories.contains(category) ? Color.blue : Color.gray.opacity(0.3), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 2)
+                                .stroke(selectedCategories.contains(category) ? AppPalette.accent : AppPalette.ink, lineWidth: 1)
                         )
                     }
-                    .foregroundColor(.primary)
+                    .foregroundColor(AppPalette.ink)
                 }
             }
         }
         .padding()
-        .background(Color(.systemGray6))
-        .cornerRadius(12)
+        .background(AppPalette.paper)
+        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
     }
     
     private var financialImpactVisualizer: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("3D Financial Impact Visualizer")
-                .font(.headline)
+                .font(.system(.headline, design: .default))
             
             Button(action: {
                 showing3DVisualizer = true
@@ -388,23 +393,21 @@ struct DamageEstimatorPanel: View {
                 .frame(maxWidth: .infinity)
                 .padding()
                 .background(
-                    LinearGradient(
-                        colors: [Color.orange, Color.red],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
+                    AppPalette.accent
                 )
-                .foregroundColor(.white)
-                .cornerRadius(12)
+                .foregroundColor(AppPalette.paper)
+                .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
             }
             
             Text("Interactive 3D visualization of flood damage costs and recovery timeline")
-                .font(.caption)
-                .foregroundColor(.secondary)
+                .font(.system(.caption, design: .monospaced))
+                .foregroundColor(AppPalette.ink)
         }
         .padding()
-        .background(Color(.systemGray6))
-        .cornerRadius(12)
+        .background(AppPalette.paper)
+        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
     }
     
     private var generateEstimateButton: some View {
@@ -420,9 +423,10 @@ struct DamageEstimatorPanel: View {
             }
             .frame(maxWidth: .infinity)
             .padding()
-            .background(selectedCategories.isEmpty ? Color.gray : Color.blue)
-            .foregroundColor(.white)
-            .cornerRadius(12)
+            .background(selectedCategories.isEmpty ? AppPalette.ink : AppPalette.accent)
+            .foregroundColor(AppPalette.paper)
+            .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
         }
         .disabled(selectedCategories.isEmpty || isLoading)
     }
@@ -430,30 +434,31 @@ struct DamageEstimatorPanel: View {
     private func estimateResultsSection(_ estimate: DamageEstimate) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Damage Estimate Results")
-                .font(.headline)
+                .font(.system(.headline, design: .default))
             
             VStack(alignment: .leading, spacing: 8) {
                 Text("Total Estimated Cost Range:")
-                    .font(.subheadline)
+                    .font(.system(.subheadline, design: .default))
                     .fontWeight(.medium)
                 
                 Text("$\(Int(estimate.totalRange[0])) - $\(Int(estimate.totalRange[1]))")
-                    .font(.title2)
+                    .font(.system(.title2, design: .default))
                     .fontWeight(.bold)
-                    .foregroundColor(.blue)
+                    .foregroundColor(AppPalette.accent)
             }
             
             if !gptSummary.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("AI Analysis:")
-                        .font(.subheadline)
+                        .font(.system(.subheadline, design: .default))
                         .fontWeight(.medium)
                     
                     Text(gptSummary)
-                        .font(.body)
+                        .font(.system(.body, design: .default))
                         .padding()
-                        .background(Color.blue.opacity(0.1))
-                        .cornerRadius(8)
+                        .background(AppPalette.paper)
+                        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                 }
             }
             
@@ -467,14 +472,16 @@ struct DamageEstimatorPanel: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding()
-                .background(Color.green)
-                .foregroundColor(.white)
-                .cornerRadius(12)
+                .background(AppPalette.ink)
+                .foregroundColor(AppPalette.paper)
+                .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
             }
         }
         .padding()
-        .background(Color(.systemGray6))
-        .cornerRadius(12)
+        .background(AppPalette.paper)
+        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
     }
     
     private func generateEstimate() {
@@ -552,7 +559,7 @@ struct AidReliefFinderPanel: View {
         ScrollView {
             VStack(spacing: 20) {
                 Text("Find Financial Aid Programs")
-                    .font(.title2)
+                    .font(.system(.title2, design: .default))
                     .fontWeight(.bold)
                 
                 ForEach(financialService.aidPrograms, id: \.id) { program in
@@ -571,9 +578,10 @@ struct AidReliefFinderPanel: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding()
-                    .background(Color.blue)
-                    .foregroundColor(.white)
-                    .cornerRadius(12)
+                    .background(AppPalette.accent)
+                    .foregroundColor(AppPalette.paper)
+                    .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                 }
             }
             .padding()
@@ -600,7 +608,7 @@ struct IncomeJobRecoveryPanel: View {
         ScrollView {
             VStack(spacing: 20) {
                 Text("Job Recovery & Income Support")
-                    .font(.title2)
+                    .font(.system(.title2, design: .default))
                     .fontWeight(.bold)
                 
                 ForEach(financialService.jobPosts, id: \.id) { job in
@@ -616,9 +624,10 @@ struct IncomeJobRecoveryPanel: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding()
-                    .background(Color.green)
-                    .foregroundColor(.white)
-                    .cornerRadius(12)
+                    .background(AppPalette.ink)
+                    .foregroundColor(AppPalette.paper)
+                    .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                 }
             }
             .padding()
@@ -637,44 +646,47 @@ struct RiskPreventionPanel: View {
         ScrollView {
             VStack(spacing: 20) {
                 Text("Risk Prevention & Preparedness")
-                    .font(.title2)
+                    .font(.system(.title2, design: .default))
                     .fontWeight(.bold)
                 
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Flood Insurance")
-                        .font(.headline)
+                        .font(.system(.headline, design: .default))
                     
                     Text("Check your flood insurance coverage and consider additional protection.")
-                        .font(.body)
-                        .foregroundColor(.secondary)
+                        .font(.system(.body, design: .default))
+                        .foregroundColor(AppPalette.ink)
                 }
                 .padding()
-                .background(Color.blue.opacity(0.1))
-                .cornerRadius(12)
+                .background(AppPalette.paper)
+                .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                 
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Emergency Fund")
-                        .font(.headline)
+                        .font(.system(.headline, design: .default))
                     
                     Text("Build an emergency fund to cover unexpected flood-related expenses.")
-                        .font(.body)
-                        .foregroundColor(.secondary)
+                        .font(.system(.body, design: .default))
+                        .foregroundColor(AppPalette.ink)
                 }
                 .padding()
-                .background(Color.green.opacity(0.1))
-                .cornerRadius(12)
+                .background(AppPalette.paper)
+                .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                 
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Home Improvements")
-                        .font(.headline)
+                        .font(.system(.headline, design: .default))
                     
                     Text("Consider flood-resistant improvements to reduce future damage risk.")
-                        .font(.body)
-                        .foregroundColor(.secondary)
+                        .font(.system(.body, design: .default))
+                        .foregroundColor(AppPalette.ink)
                 }
                 .padding()
-                .background(Color.orange.opacity(0.1))
-                .cornerRadius(12)
+                .background(AppPalette.paper)
+                .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
             }
             .padding()
         }
@@ -690,30 +702,31 @@ struct AidProgramCard: View {
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(program.name)
-                    .font(.headline)
-                    .foregroundColor(.primary)
+                    .font(.system(.headline, design: .default))
+                    .foregroundColor(AppPalette.ink)
                 
                 Text(program.eligibility)
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
+                    .font(.system(.subheadline, design: .default))
+                    .foregroundColor(AppPalette.ink)
                     .lineLimit(2)
                 
                 HStack {
                     if let maxAmount = program.maxAmount {
                         Text("Max Amount: $\(Int(maxAmount))")
-                            .font(.caption)
-                            .foregroundColor(.blue)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundColor(AppPalette.accent)
                     }
                     Spacer()
                     Text(program.type.rawValue)
-                        .font(.caption)
-                        .foregroundColor(.green)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(AppPalette.ink)
                 }
             }
             .padding()
-            .background(Color(.systemBackground))
-            .cornerRadius(8)
-            .shadow(radius: 2)
+            .background(AppPalette.paper)
+            .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
+            
         }
     }
 }
@@ -724,27 +737,28 @@ struct JobPostCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(job.title)
-                .font(.headline)
+                .font(.system(.headline, design: .default))
             
             Text(job.description)
-                .font(.subheadline)
-                .foregroundColor(.secondary)
+                .font(.system(.subheadline, design: .default))
+                .foregroundColor(AppPalette.ink)
                 .lineLimit(2)
             
             HStack {
                 Text(job.locationZip)
-                    .font(.caption)
-                    .foregroundColor(.blue)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundColor(AppPalette.accent)
                 Spacer()
                 Text(job.compensation)
-                    .font(.caption)
-                    .foregroundColor(.green)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundColor(AppPalette.ink)
             }
         }
         .padding()
-        .background(Color(.systemBackground))
-        .cornerRadius(8)
-        .shadow(radius: 2)
+        .background(AppPalette.paper)
+        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
+        
     }
 }
 

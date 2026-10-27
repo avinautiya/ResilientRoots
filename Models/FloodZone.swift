@@ -123,5 +123,13 @@ struct Properties: Codable {
 
 struct Geometry: Codable {
     let type: String
-    let coordinates: [[[Double]]]?  // nested arrays for polygons
+    let coordinates: [[[Double]]]?
+    private enum CodingKeys: String, CodingKey { case type, coordinates }
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        type = try container.decode(String.self, forKey: .type)
+        if let polygon = try? container.decode([[[Double]]].self, forKey: .coordinates) { coordinates = polygon }
+        else if let multiple = try? container.decode([[[[Double]]]].self, forKey: .coordinates) { coordinates = multiple.flatMap { $0 } }
+        else { coordinates = nil }
+    }
 }

@@ -119,9 +119,27 @@ struct UserProgress: Codable {
     }
 }
 
+struct MilestoneProgress {
+    let current: Int
+    let target: Int
+    let category: TaskCategory?
+    var fraction: Double { min(1, Double(current) / Double(max(1, target))) }
+    var remaining: Int { max(0, target - current) }
+    var label: String { "\(min(current, target)) of \(target)" }
+}
+
+private struct TaskCompletionCredit: Codable {
+    let id: UUID
+    let category: TaskCategory
+}
+
 // MARK: - Shared Task Manager
 class TaskManager: ObservableObject {
     static let shared = TaskManager()
+    private let storage: UserDefaults
+    private var credits: [TaskCompletionCredit] = []
+    @Published var focusCategory: TaskCategory?
+
     
     @Published var tasks: [RecoveryTask] = []
     @Published var userProgress = UserProgress()
@@ -147,10 +165,61 @@ class TaskManager: ObservableObject {
         Achievement(title: "Recovery Legend", description: "Complete 50 total tasks", icon: "crown.fill", xpReward: 1000)
     ]
     
-    init() {
+    init(storage: UserDefaults = .standard) {
+        self.storage = storage
         loadTasks()
         loadProgress()
+        if let data = storage.data(forKey: "taskCompletionCredits"),
+           let stored = try? JSONDecoder().decode([TaskCompletionCredit].self, from: data) {
+            credits = stored
+        } else {
+            // Preserve existing rewards while protecting completed tasks against repeat credit.
+            credits = tasks.filter { $0.isCompleted }.map { TaskCompletionCredit(id: $0.id, category: $0.category) }
+            saveCredits()
+        }
     }
+
+    private func saveCredits() {
+        if let data = try? JSONEncoder().encode(credits) { storage.set(data, forKey: "taskCompletionCredits") }
+    }
+
+    func progress(for achievement: Achievement) -> MilestoneProgress {
+        switch achievement.title {
+        case "First Steps": return MilestoneProgress(current: userProgress.tasksCompleted, target: 1, category: nil)
+        case "Safety First": return MilestoneProgress(current: credits.filter { $0.category == .safety }.count, target: 5, category: .safety)
+        case "Financial Wizard": return MilestoneProgress(current: credits.filter { $0.category == .financial }.count, target: 5, category: .financial)
+        case "Recovery Master": return MilestoneProgress(current: credits.filter { $0.category == .recovery }.count, target: 10, category: .recovery)
+        case "Community Helper": return MilestoneProgress(current: credits.filter { $0.category == .community }.count, target: 5, category: .community)
+        case "Streak Master": return MilestoneProgress(current: achievement.isUnlocked ? max(userProgress.longestStreak, 7) : activeStreak, target: 7, category: nil)
+        case "Flood Warrior": return MilestoneProgress(current: userProgress.tasksCompleted, target: 25, category: nil)
+        case "Recovery Legend": return MilestoneProgress(current: userProgress.tasksCompleted, target: 50, category: nil)
+        default: return MilestoneProgress(current: achievement.isUnlocked ? 1 : 0, target: 1, category: nil)
+        }
+    }
+
+    var nextAchievement: Achievement? {
+        let pending = tasks.filter { !$0.isCompleted }
+        func actionable(_ achievement: Achievement) -> Bool {
+            guard achievement.title != "Streak Master" else { return false }
+            let category = progress(for: achievement).category
+            return pending.contains { category == nil || $0.category == category }
+        }
+        return userProgress.achievements.enumerated().filter { !$0.element.isUnlocked }.sorted { lhs, rhs in
+            let a = lhs.element, b = rhs.element
+            if actionable(a) != actionable(b) { return actionable(a) }
+            let pa = progress(for: a), pb = progress(for: b)
+            if pa.fraction != pb.fraction { return pa.fraction > pb.fraction }
+            if pa.target != pb.target { return pa.target < pb.target }
+            return lhs.offset < rhs.offset
+        }.first?.element
+    }
+
+    var activeStreak: Int {
+        guard let date = userProgress.lastActivityDate else { return 0 }
+        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: date), to: Calendar.current.startOfDay(for: Date())).day ?? 0
+        return days <= 1 ? userProgress.currentStreak : 0
+    }
+
     
     func addTask(_ title: String, priority: TaskPriority = .medium, category: TaskCategory = .general) {
         let newTask = RecoveryTask(title: title, priority: priority, category: category)
@@ -174,13 +243,15 @@ class TaskManager: ObservableObject {
             tasks[index].isCompleted.toggle()
             saveTasks()
             
-            if tasks[index].isCompleted && !wasCompleted {
-                // Award XP and check achievements
+            if tasks[index].isCompleted && !wasCompleted && !credits.contains(where: { $0.id == id }) {
+                credits.append(TaskCompletionCredit(id: id, category: tasks[index].category))
+                saveCredits()
+                userProgress.tasksCompleted += 1
                 awardXP(tasks[index].xpValue)
-                checkAchievements()
                 updateStreak()
+                checkAchievements()
                 
-                let checklistEnabled = UserDefaults.standard.bool(forKey: "enableChecklistNotifications")
+                let checklistEnabled = storage.bool(forKey: "enableChecklistNotifications")
                 if checklistEnabled {
                     NotificationManager.shared.scheduleChecklistReminder(
                         afterSeconds: 5,
@@ -195,8 +266,7 @@ class TaskManager: ObservableObject {
     // MARK: - Gamification Methods
     private func awardXP(_ xp: Int) {
         userProgress.totalXP += xp
-        userProgress.tasksCompleted += 1
-        
+        // Trophy bonuses change XP, never the number of completed tasks.
         // Check for level up
         let newLevel = (userProgress.totalXP / 100) + 1
         if newLevel > userProgress.level {
@@ -234,49 +304,13 @@ class TaskManager: ObservableObject {
     }
     
     private func checkAchievements() {
-        let completedTasks = tasks.filter { $0.isCompleted }
-        let safetyTasks = completedTasks.filter { $0.category == .safety }
-        let financialTasks = completedTasks.filter { $0.category == .financial }
-        let recoveryTasks = completedTasks.filter { $0.category == .recovery }
-        let communityTasks = completedTasks.filter { $0.category == .community }
-        
-        // Check each achievement
-        for i in 0..<userProgress.achievements.count {
-            if !userProgress.achievements[i].isUnlocked {
-                var shouldUnlock = false
-                
-                switch userProgress.achievements[i].title {
-                case "First Steps":
-                    shouldUnlock = userProgress.tasksCompleted >= 1
-                case "Safety First":
-                    shouldUnlock = safetyTasks.count >= 5
-                case "Financial Wizard":
-                    shouldUnlock = financialTasks.count >= 5
-                case "Recovery Master":
-                    shouldUnlock = recoveryTasks.count >= 10
-                case "Community Helper":
-                    shouldUnlock = communityTasks.count >= 5
-                case "Streak Master":
-                    shouldUnlock = userProgress.currentStreak >= 7
-                case "Flood Warrior":
-                    shouldUnlock = userProgress.tasksCompleted >= 25
-                case "Recovery Legend":
-                    shouldUnlock = userProgress.tasksCompleted >= 50
-                default:
-                    break
-                }
-                
-                if shouldUnlock {
-                    userProgress.achievements[i] = Achievement(
-                        title: userProgress.achievements[i].title,
-                        description: userProgress.achievements[i].description,
-                        icon: userProgress.achievements[i].icon,
-                        xpReward: userProgress.achievements[i].xpReward
-                    )
-                    userProgress.achievements[i].isUnlocked = true
-                    userProgress.achievements[i].unlockedDate = Date()
-                    awardXP(userProgress.achievements[i].xpReward)
-                }
+        for i in userProgress.achievements.indices where !userProgress.achievements[i].isUnlocked {
+            let milestone = progress(for: userProgress.achievements[i])
+            if milestone.current >= milestone.target {
+                // Keep identity stable so navigation, transitions and earned dates remain intact.
+                userProgress.achievements[i].isUnlocked = true
+                userProgress.achievements[i].unlockedDate = Date()
+                awardXP(userProgress.achievements[i].xpReward)
             }
         }
         
@@ -285,12 +319,12 @@ class TaskManager: ObservableObject {
     
     private func saveProgress() {
         if let data = try? JSONEncoder().encode(userProgress) {
-            UserDefaults.standard.set(data, forKey: "userProgress")
+            storage.set(data, forKey: "userProgress")
         }
     }
     
     private func loadProgress() {
-        if let data = UserDefaults.standard.data(forKey: "userProgress"),
+        if let data = storage.data(forKey: "userProgress"),
            let progress = try? JSONDecoder().decode(UserProgress.self, from: data) {
             userProgress = progress
         } else {
@@ -303,12 +337,13 @@ class TaskManager: ObservableObject {
     func updateTaskPriority(withId id: UUID, priority: TaskPriority) {
         if let index = tasks.firstIndex(where: { $0.id == id }) {
             tasks[index].priority = priority
+            tasks[index].xpValue = priority.xpValue
             saveTasks()
         }
     }
     
     private func loadTasks() {
-        if let data = UserDefaults.standard.data(forKey: "recoveryTasks"),
+        if let data = storage.data(forKey: "recoveryTasks"),
            let decodedTasks = try? JSONDecoder().decode([RecoveryTask].self, from: data) {
             tasks = decodedTasks
         } else {
@@ -319,7 +354,7 @@ class TaskManager: ObservableObject {
     
     private func saveTasks() {
         if let encoded = try? JSONEncoder().encode(tasks) {
-            UserDefaults.standard.set(encoded, forKey: "recoveryTasks")
+            storage.set(encoded, forKey: "recoveryTasks")
         }
     }
     
@@ -333,50 +368,93 @@ class TaskManager: ObservableObject {
 struct RecoveryToolkitView: View {
     @StateObject private var taskManager = TaskManager.shared
     @State private var showingAddTask = false
+    @State private var showingBeacon = false
+    @State private var showingJournal = false
     @State private var newTaskTitle = ""
     @State private var newTaskPriority: TaskPriority = .medium
+    @State private var newTaskCategory: TaskCategory = .general
     @State private var showingTaskDetail: RecoveryTask?
     
     var body: some View {
-        NavigationView {
-            VStack {
-                ProgressOverview(tasks: taskManager.tasks)
-                
-                // Gamification UI
-                GamificationPanel()
-                
-                List {
-                    ForEach(taskManager.tasks.sorted(by: sortTasks)) { task in
-                        TaskRow(task: task) {
-                            taskManager.toggleTask(withId: task.id)
-                        }
-                        .onTapGesture {
-                            showingTaskDetail = task
-                        }
-                        .swipeActions(edge: .trailing) {
-                            Button("Delete", role: .destructive) {
-                                taskManager.removeTask(withId: task.id)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    BeaconEntryCard { showingBeacon = true }.padding(.bottom, 18)
+                    GamificationPanel().padding(.bottom, 22)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("One thing at a time").font(AppType.heading(22))
+                        Spacer()
+                        Button { newTaskCategory = taskManager.focusCategory ?? .general; showingAddTask = true } label: {
+                            Image(systemName: "plus").font(.headline).frame(width: 44, height: 44)
+                                .background(AppPalette.accentSurface, in: Circle())
+                        }.accessibilityLabel("Add a recovery task")
+                    }.padding(.bottom, 12)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            categoryChip(nil)
+                            ForEach(TaskCategory.allCases.filter { category in taskManager.tasks.contains { $0.category == category } || taskManager.focusCategory == category }, id: \.self) { category in
+                                categoryChip(category)
                             }
-                        }
+                        }.padding(.vertical, 2)
+                    }.padding(.bottom, 18)
+                    if let category = taskManager.focusCategory, !taskManager.tasks.contains(where: { $0.category == category }) {
+                        Text("No " + category.rawValue.lowercased() + " tasks yet. Add one below to begin.")
+                            .font(AppType.body(14)).padding(.vertical, 14)
                     }
-                }
-                .listStyle(.plain)
-            }
-            .navigationTitle("Recovery Toolkit")
-            .navigationBarTitleDisplayMode(.large)
+                    Group {
+                    ForEach(taskManager.tasks.filter { taskManager.focusCategory == nil || $0.category == taskManager.focusCategory }.sorted(by: sortTasks)) { task in
+                        HStack(spacing: 14) {
+                            Button { withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) { taskManager.toggleTask(withId: task.id) } } label: {
+                                Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(.title2, design: .default)).foregroundStyle(task.isCompleted ? AppPalette.green : AppPalette.accent)
+                                    .contentTransition(.symbolEffect(.replace))
+                                    .frame(width: 44, height: 44)
+                            }.buttonStyle(.borderless).accessibilityLabel(task.isCompleted ? "Mark incomplete" : "Complete task")
+                            Button { showingTaskDetail = task } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(task.title).font(AppType.label(16)).foregroundStyle(AppPalette.ink)
+                                        .strikethrough(task.isCompleted)
+                                    HStack(spacing: 6) {
+                                        Image(systemName: task.category.icon).foregroundStyle(AppPalette.blue)
+                                        Text(task.isCompleted ? "Completed" : task.category.rawValue + " · " + task.priority.rawValue.lowercased())
+                                        Spacer()
+                                        if !task.isCompleted { Text("+\(task.xpValue) XP").fontWeight(.semibold).foregroundStyle(AppPalette.accent) }
+                                    }.font(AppType.body(11)).foregroundStyle(AppPalette.ink.opacity(0.75))
+                                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                            }.buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 12)
+                        .background(AppPalette.surface, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(alignment: .leading) { Capsule().fill(task.isCompleted ? AppPalette.green : AppPalette.accent.opacity(task.priority == .high ? 1 : 0.35)).frame(width: 3, height: 30) }
+                        .padding(.bottom, 10)
+                    }
+                    Button { newTaskCategory = taskManager.focusCategory ?? .general; showingAddTask = true } label: { Label("Add a task", systemImage: "plus").font(.system(.subheadline, design: .monospaced)).padding(.vertical, 18) }
+                    }
+                }.padding(20)
+            }.background(AppPalette.paper)
+            .tint(AppPalette.accent)
+            .sensoryFeedback(.success, trigger: taskManager.userProgress.tasksCompleted)
+            .navigationTitle("Recovery")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showingJournal = true } label: { Image(systemName: "square.and.pencil") }
+                        .accessibilityLabel("Open offline recovery journal")
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button("Add Task") { showingAddTask = true }
+                        Button("Add Task") { newTaskCategory = taskManager.focusCategory ?? .general; showingAddTask = true }
                         Button("Reset to Default") { taskManager.resetToDefault() }
                     } label: {
                         Label("Options", systemImage: "ellipsis.circle")
                     }
                 }
             }
+            .sheet(isPresented: $showingJournal) { RecoveryJournalView() }
+            .sheet(isPresented: $showingBeacon) { RootsBeaconView() }
             .sheet(isPresented: $showingAddTask) {
-                AddTaskSheet(taskTitle: $newTaskTitle, taskPriority: $newTaskPriority) {
-                    taskManager.addTask(newTaskTitle, priority: newTaskPriority)
+                AddTaskSheet(taskTitle: $newTaskTitle, taskPriority: $newTaskPriority, taskCategory: $newTaskCategory) {
+                    taskManager.addTask(newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines), priority: newTaskPriority, category: newTaskCategory)
                     newTaskTitle = ""
                     newTaskPriority = .medium
                 }
@@ -392,6 +470,19 @@ struct RecoveryToolkitView: View {
         }
     }
     
+    private func categoryChip(_ category: TaskCategory?) -> some View {
+        let selected = taskManager.focusCategory == category
+        let count = taskManager.tasks.filter { !($0.isCompleted) && (category == nil || $0.category == category) }.count
+        return Button { withAnimation(.easeInOut(duration: 0.2)) { taskManager.focusCategory = category } } label: {
+            HStack(spacing: 6) {
+                Text(category?.rawValue ?? "All tasks")
+                Text("\(count)").opacity(0.65)
+            }.font(AppType.label(12)).padding(.horizontal, 14).frame(minHeight: 40)
+                .foregroundStyle(selected ? AppPalette.paper : AppPalette.ink)
+                .background(selected ? AppPalette.accent : AppPalette.surface, in: Capsule())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private func sortTasks(_ t1: RecoveryTask, _ t2: RecoveryTask) -> Bool {
         if t1.isCompleted != t2.isCompleted {
             return !t1.isCompleted
@@ -417,11 +508,11 @@ struct ProgressOverview: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Text("Progress").font(.headline)
+                Text("Progress").font(.system(.headline, design: .default))
                 Spacer()
                 Text("\(completedCount) of \(tasks.count) completed")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
+                    .font(.system(.subheadline, design: .default))
+                    .foregroundColor(AppPalette.ink)
             }
             
             ProgressView(value: progress)
@@ -429,14 +520,15 @@ struct ProgressOverview: View {
             
             if completedCount == tasks.count && !tasks.isEmpty {
                 Text("🎉 All tasks completed! Great job!")
-                    .font(.subheadline)
-                    .foregroundColor(.green)
+                    .font(.system(.subheadline, design: .default))
+                    .foregroundColor(AppPalette.ink)
             }
         }
         .padding()
         .background(Color.secondary.opacity(0.1))
-        .cornerRadius(12)
-        .padding(.horizontal)
+        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
+        
     }
 }
 
@@ -460,16 +552,17 @@ struct TaskRow: View {
                 
                 HStack {
                     Text(task.priority.rawValue)
-                        .font(.caption)
+                        .font(.system(.caption, design: .monospaced))
                         .padding(4)
                         .background(task.priority.color.opacity(0.2))
                         .foregroundColor(task.priority.color)
-                        .cornerRadius(4)
+                        .cornerRadius(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(AppPalette.ink, lineWidth: AppPalette.rule))
                     
                     Spacer()
                     Text(task.dateAdded, style: .date)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(AppPalette.ink)
                 }
             }
         }
@@ -481,36 +574,34 @@ struct TaskRow: View {
 struct AddTaskSheet: View {
     @Binding var taskTitle: String
     @Binding var taskPriority: TaskPriority
+    @Binding var taskCategory: TaskCategory
     let onAdd: () -> Void
     @Environment(\.presentationMode) var presentationMode
     
     var body: some View {
-        VStack {
+        NavigationStack {
             Form {
-                TextField("Task description", text: $taskTitle)
-                
-                Picker("Priority", selection: $taskPriority) {
-                    ForEach(TaskPriority.allCases, id: \.self) {
-                        Text($0.rawValue).tag($0)
+                Section("Task") { TextField("What needs to be done?", text: $taskTitle, axis: .vertical) }
+                Section("Category") {
+                    Picker("Category", selection: $taskCategory) {
+                        ForEach(TaskCategory.allCases, id: \.self) { Label($0.rawValue, systemImage: $0.icon).tag($0) }
                     }
                 }
-                .pickerStyle(.segmented)
-            }
-            
-            HStack {
-                Button("Cancel") {
-                    presentationMode.wrappedValue.dismiss()
+                Section("Priority") {
+                    Picker("Priority", selection: $taskPriority) {
+                        ForEach(TaskPriority.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }.pickerStyle(.segmented)
                 }
-                Spacer()
-                Button("Add") {
-                    onAdd()
-                    presentationMode.wrappedValue.dismiss()
-                }
-                .disabled(taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .padding()
+            .navigationTitle("New task").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { presentationMode.wrappedValue.dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") { onAdd(); presentationMode.wrappedValue.dismiss() }
+                        .disabled(taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }.tint(AppPalette.accent)
         }
-        .frame(minWidth: 400)
     }
 }
 
@@ -577,6 +668,6 @@ struct TaskDetailSheet: View {
             }
             .padding()
         }
-        .frame(minWidth: 400)
+        .frame(maxWidth: .infinity)
     }
 }
